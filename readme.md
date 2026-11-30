@@ -608,7 +608,10 @@ settles (e.g. a `createToken` whose image upload got the `401` ends as
   still alive, at most once per `sessionCheckIntervalMs` (default 5 minutes,
   `0` = every time). All tabs of the app share that timer. A logout on
   odin.fun is noticed at the first load or focus after this time; nothing
-  checks while a tab just stays focused.
+  checks while a tab just stays focused. Because the timer is shared, a
+  check in one tab also delays the next check in the others, even when they
+  hold an older session (for example after a re-connect in another tab), by
+  up to one interval.
 - **Any API call:** a `401` on a request sent with the API key (for example
   an image upload or a communities call) logs the user out at once.
 - **Any action:** when Odin rejects an action with `session_revoked` (the
