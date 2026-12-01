@@ -8,10 +8,10 @@ import {
   CommunityRecommendedToken,
   CommunityRole,
   CommunitySortableFields,
-} from "../models/community";
+} from "../core/models/community";
 import { toApiError } from "./api-error";
 import type { PaginatedResponse, Pagination, Sort } from "./api";
-import { HttpClient } from "./http";
+import { HttpClient } from "../core/http";
 
 /**
  * Adapter for odin-api's Communities module (`GET /communities`,

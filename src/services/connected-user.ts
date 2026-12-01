@@ -1,5 +1,5 @@
 import { DelegationIdentity } from "@dfinity/identity";
-import { OdinApiClient } from "./api";
+import { OdinApiClient } from "../api/api";
 import {
   AddLiquidityOptions,
   BuyOptions,

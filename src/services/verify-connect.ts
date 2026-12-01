@@ -13,8 +13,8 @@ import {
   JsonnableDelegationChain,
 } from "@dfinity/identity";
 import { Principal } from "@dfinity/principal";
-import { ConnectProof } from "./api";
-import { isDelegationValid } from "../utils/session";
+import { ConnectProof } from "../api/api";
+import { isDelegationValid } from "../core/utils/session";
 
 /** What the Odin connect page posts / puts in the fragment (v=2). */
 export interface ConnectResult {

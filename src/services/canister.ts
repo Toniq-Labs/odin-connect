@@ -1,7 +1,7 @@
-import { PROTOCOL_VERSION } from "../constants";
-import { createTokenValidators } from "../utils";
-import { DEFAULT_LANG } from "../utils/lang";
-import { OdinApiClient } from "./api";
+import { PROTOCOL_VERSION } from "../core/constants";
+import { createTokenValidators } from "../core/utils";
+import { DEFAULT_LANG } from "../core/utils/lang";
+import { OdinApiClient } from "../api/api";
 import type { AppInitOptions } from "./connect";
 import {
   createRequestId,

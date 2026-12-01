@@ -14,7 +14,7 @@
  * the same tab and is single-use. Consuming the result puts the page's
  * original query string back.
  */
-import { isInAppBrowser } from "../utils/in-app-browser";
+import { isInAppBrowser } from "./in-app-browser";
 import { WindowClient } from "./window";
 
 export const REDIRECT_RESULT_KEY = "odin_connect";
