@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, Mock, vi } from "vitest";
 import axios from "axios";
 import { Ed25519KeyIdentity } from "@dfinity/identity";
 import { OdinApiClient } from "./api";
-import { AppInitOptions, Connect, resetRedirectOutcomes } from "./connect";
+import {
+  activityInstanceCount,
+  AppInitOptions,
+  Connect,
+  resetRedirectOutcomes,
+} from "./connect";
 import { HttpClient } from "./http";
 import { StateStore } from "./state";
 import type { ConnectedUser } from "./connected-user";
@@ -732,6 +737,30 @@ describe("session_revoked from an action (SDK-4)", () => {
     expect(localStorage.getItem(sessionKey())).toBe(stored);
   });
 
+  it("still logs out when a listener starts a new request first", async () => {
+    storeSession("jwt-1", Date.now());
+    const connect = await readyConnect();
+    vi.spyOn(window, "open").mockReturnValue(POPUP);
+    void connect.odin
+      .buy({ principal: PRINCIPAL, token: "t", btcAmount: 1n })
+      .catch(() => {});
+    // the app reacts to the rejection by asking the user to connect again
+    connect.subscribe((state) => {
+      if (state.request?.error === "session_revoked") {
+        void connect.connect({ requires_api: true }).catch(() => {});
+      }
+    });
+    answer(connect, "/authorize/buy", "rejected", { reason: "session_revoked" });
+    await vi.waitFor(() => expect(connect.user).toBeNull());
+    expect(connect.state.logoutReason).toBe("revoked");
+    expect(connect.api.apiKey).toBeNull();
+    expect(localStorage.getItem(sessionKey())).toBeNull();
+    expect(connect.state.request).toMatchObject({
+      action: "connect",
+      status: "pending",
+    });
+  });
+
   it("does nothing once the user disconnected meanwhile", async () => {
     storeSession("jwt-1", Date.now());
     const connect = await readyConnect();
@@ -743,5 +772,43 @@ describe("session_revoked from an action (SDK-4)", () => {
     connect.disconnect(); // before the logout microtask runs
     await settle();
     expect(connect.state).not.toHaveProperty("logoutReason");
+  });
+});
+
+describe("focus listener (one per page)", () => {
+  afterEach(() => {
+    disconnectAll();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.resetModules();
+  });
+
+  it("adds one focus and one visibilitychange listener for all instances", async () => {
+    vi.resetModules();
+    const added = vi.spyOn(window, "addEventListener");
+    const docAdded = vi.spyOn(document, "addEventListener");
+    const fresh = await import("./connect");
+    for (let i = 0; i < 3; i++) new fresh.Connect(APP).disconnect();
+    expect(added.mock.calls.filter(([type]) => type === "focus")).toHaveLength(1);
+    expect(
+      docAdded.mock.calls.filter(([type]) => type === "visibilitychange")
+    ).toHaveLength(1);
+  });
+
+  it("drops instances that were garbage collected", async () => {
+    // a WeakRef whose target is already gone
+    vi.stubGlobal(
+      "WeakRef",
+      class {
+        deref() {
+          return undefined;
+        }
+      }
+    );
+    const before = activityInstanceCount();
+    create();
+    expect(activityInstanceCount()).toBe(before + 1);
+    window.dispatchEvent(new Event("focus"));
+    expect(activityInstanceCount()).toBe(before);
   });
 });

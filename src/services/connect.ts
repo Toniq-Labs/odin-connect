@@ -134,6 +134,43 @@ const sessionChecks = new Map<
   { token: string; promise: Promise<boolean | null> }
 >();
 
+/**
+ * Instances to tell about tab focus / visibility, so they check the session.
+ * One `focus` and one `visibilitychange` listener for the page, added with
+ * the first instance, instead of one pair per instance that nothing removes.
+ * Each instance's handler is held weakly (it lives as long as its instance):
+ * an instance the app dropped (HMR, StrictMode's discarded instance, one
+ * created per render) can be garbage collected, and is pruned here at the
+ * next event.
+ */
+const activityInstances = new Set<WeakRef<() => void>>();
+let activityListening = false;
+
+function notifyActivity(): void {
+  if (document.visibilityState === "hidden") return;
+  for (const ref of activityInstances) {
+    const handler = ref.deref();
+    if (handler) {
+      handler();
+    } else {
+      activityInstances.delete(ref);
+    }
+  }
+}
+
+function watchActivity(handler: () => void): void {
+  activityInstances.add(new WeakRef(handler));
+  if (activityListening) return;
+  activityListening = true;
+  window.addEventListener("focus", notifyActivity);
+  document.addEventListener("visibilitychange", notifyActivity);
+}
+
+/** Test helper: how many instances the focus listener still holds. */
+export function activityInstanceCount(): number {
+  return activityInstances.size;
+}
+
 /** Test helper: forget redirect results read so far. Not exported publicly. */
 export function resetRedirectOutcomes(): void {
   redirectOutcomes.clear();
@@ -273,8 +310,7 @@ export class Connect {
     // so `state` fills in without the app calling anything. Not on a server.
     if (typeof window !== "undefined") {
       void this.ready();
-      window.addEventListener("focus", this.handleActivity);
-      document.addEventListener("visibilitychange", this.handleActivity);
+      watchActivity(this.handleActivity);
     }
   }
 
@@ -436,9 +472,12 @@ export class Connect {
       : SESSION_CHECK_INTERVAL_MS;
   }
 
-  /** Tab focus or visibility: check the session if it's due. */
+  /**
+   * Tab focus or visibility (via the page's one listener, `watchActivity`):
+   * check the session if it's due. A field, so `watchActivity` can hold it
+   * weakly: it lives exactly as long as this instance.
+   */
   private handleActivity = (): void => {
-    if (document.visibilityState === "hidden") return;
     void this.checkSession();
   };
 
@@ -520,13 +559,16 @@ export class Connect {
    * Odin answered an action with `session_revoked`: the user is logged out
    * on odin.fun. Log out here too (`"revoked"`), whatever the check timer
    * says. Same path for popup results and redirect results applied by
-   * `ready()`, since both land in the store. Runs after the dispatch that
-   * delivered it, so every listener first sees the rejected request.
+   * `ready()`, since both land in the store. The logout is decided here, on
+   * the dispatch that delivered the rejection, and applied after it, so
+   * every listener first sees the rejected request. A listener that starts a
+   * new request meanwhile (a retry, `connect()`) does not cancel it; only a
+   * change of session (disconnect, re-connect, a `401`) does.
    */
   private handleSessionRevoked = (state: OdinState): void => {
-    const request = state.request;
+    const { user, request } = state;
     if (
-      !state.user ||
+      !user ||
       !request ||
       request.action === "connect" ||
       request.status !== "rejected" ||
@@ -534,12 +576,10 @@ export class Connect {
     ) {
       return;
     }
-    const { id } = request;
-    const { principal } = state.user;
+    const apiKey = this._api.apiKey;
     queueMicrotask(() => {
-      // still that request and that user (no re-connect or disconnect since)
-      if (this.state.request?.id !== id) return;
-      if (this.state.user?.principal !== principal) return;
+      // still the session the action was rejected for
+      if (this.state.user !== user || this._api.apiKey !== apiKey) return;
       this.revokeSession();
     });
   };
