@@ -1,11 +1,17 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: ["src/index.ts"],
+  entry: {
+    index: "src/index.ts",
+    // `odin-connect/api`: reads without OdinConnect (see src/api/index.ts).
+    "api/index": "src/api/index.ts",
+  },
   format: ["esm"],
   target: "es2022",
   dts: true,
-  splitting: false,
+  // Shared code (core/, the API client) ships once in a chunk both entries
+  // import, so `odin-connect/api` never loads the auth/action code.
+  splitting: true,
   sourcemap: false,
   clean: true,
   minify: true,

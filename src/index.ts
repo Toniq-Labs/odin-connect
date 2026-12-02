@@ -44,7 +44,12 @@ export type {
   CommunitySortableFields as OdinCommunitySortableFields,
   CommunityFilterFields as OdinCommunityFilterFields,
 } from "./core/models/community";
-export type { OdinCommunitiesClient } from "./api/communities";
+export type {
+  OdinCommunitiesClient,
+  OdinCommunitiesReader,
+} from "./api/communities";
+export type { OdinApi, OdinApiClient, OdinApiOptions } from "./api/api";
+export { OdinApiError } from "./api/api-error";
 export type { Transaction as OdinTransaction } from "./core/models/transactions";
 export type {
   Achievement as OdinAchievement,

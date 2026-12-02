@@ -370,3 +370,33 @@ change is required; do these checks:
    shows the user as logged out (on `env: "legacy"` only once legacy.odin.fun
    and odin-api `/v1` support it; until then skip this check). Starting an action after the odin.fun
    logout also logs the user out, with `request.error === "session_revoked"`.
+
+## `odin-connect/api` and the `odinConnect.api` deprecations (2.x)
+
+The release that adds `odin-connect/api` changes nothing an app must react
+to. Do these checks:
+
+1. Search for uses of the members now marked `@deprecated` on
+   `odinConnect.api` (they keep working in 2.x and leave the public type in
+   3.0):
+   `grep -rn -E "\.api\.(apiKey|onUnauthorized|verifyConnect|checkConnectSession|BASE_URL|ENV)\b" --exclude-dir=node_modules .`
+   - `apiKey`: don't read, copy or set the user's API key. Render from
+     `state.user` and make user-scoped calls through `ConnectedUser`
+     (`state.user.getBalances()`, …). Report any place that sends the key to
+     the app's own backend: that needs a design decision from the owner.
+   - `ENV`: use `env`. `BASE_URL`: build URLs from the `env` the app passed
+     to `OdinConnect`, or ask the owner.
+   - `onUnauthorized`, `verifyConnect()`, `checkConnectSession()`: remove the
+     call; `OdinConnect` does this itself. Read `state.logoutReason` to learn
+     why a user was logged out.
+2. Errors: uploads, community calls and the connect calls now throw
+   `OdinApiError` (`name: "OdinApiError"`, same `message` as before, plus
+   `status`). Code that compared `error.name === "Error"` must check
+   `"OdinApiError"` instead; code that reads `error.message` needs no change.
+   Plain reads (`getToken`, `getTokens`, …) on `odinConnect.api` still throw
+   the axios error in 2.x; in 3.0 they throw `OdinApiError` too, so prefer
+   `error.status` over `error.response?.status` in new code.
+3. Optional: code that only reads data and never signs a user in (a server
+   route, SSR, a script) can use `new OdinApi({ env })` from
+   `odin-connect/api` instead of constructing `OdinConnect`. Its TypeScript
+   types need `"moduleResolution": "bundler"`, `"node16"` or `"nodenext"`.

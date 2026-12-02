@@ -25,8 +25,10 @@ import { HttpClient } from "../core/http";
  * Token amounts (`stats.volume_*`, `stats.fees_*`, chat thresholds) are
  * re-cast to `bigint`; the API serialises them as JSON numbers / strings.
  *
- * Every method rejects with an `Error` carrying the API's message (e.g. a
- * 403 on a private community), never a raw `AxiosError`.
+ * A failed request rejects with an `OdinApiError` carrying the API's message
+ * and HTTP status (e.g. a 403 on a private community), never a raw
+ * `AxiosError`. A mutation without an API key rejects with a plain
+ * `Error("API key is not set")` before any request.
  */
 export class OdinCommunitiesClient {
   private _http: HttpClient;
@@ -266,6 +268,19 @@ export class OdinCommunitiesClient {
     }
   }
 }
+
+/**
+ * The read methods of `OdinCommunitiesClient`: what `OdinApi.communities`
+ * offers without a logged-in user.
+ */
+export type OdinCommunitiesReader = Pick<
+  OdinCommunitiesClient,
+  | "getCommunities"
+  | "getCommunity"
+  | "getMembers"
+  | "getRecommendedTokens"
+  | "getBannerImageUrl"
+>;
 
 const BIGINT_STAT_KEYS = [
   "volume_7d",
