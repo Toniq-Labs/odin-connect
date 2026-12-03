@@ -46,6 +46,16 @@ export class ConnectedUser {
     return this._api.getUser(this.principal);
   }
 
+  /**
+   * A websocket token for `channels` that also covers this user's own
+   * channels (`user-balances`, `user-notifications`, private community and
+   * token chats they can read). Pass the user to `OdinWs.setUser` instead of
+   * calling this yourself. A `401` logs the user out like any other call.
+   */
+  getWsToken(channels: readonly string[]) {
+    return this._api.getWsToken(channels);
+  }
+
   buildAvatarImageUrl(): string {
     return this._api.getUserAvatarUrl(this.principal);
   }

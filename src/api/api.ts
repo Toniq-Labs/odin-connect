@@ -13,6 +13,7 @@ import { AchievementCategory } from "../core/models/achievement";
 import { Transaction } from "../core/models/transactions";
 import { BASE_URL_ENV, IMAGE_CDN_ENV } from "../core/constants";
 import { Environment } from "../core/models/environment";
+import { WsToken, WsTokenDenial } from "../core/models/ws";
 import { OdinCommunitiesClient, OdinCommunitiesReader } from "./communities";
 import { toApiError } from "./api-error";
 
@@ -295,6 +296,53 @@ export class OdinApi {
       "Failed to load user stats"
     );
   }
+
+  /**
+   * A websocket token for `channels` (1 to 32 odin-ws channel names), from
+   * `POST /ws/token`. Anonymous here, so only public channels are granted;
+   * `ConnectedUser.getWsToken` also grants the user's own channels. Channels
+   * the API refuses come back in `denied`, not as an error. `odin-connect/ws`
+   * calls this for you.
+   *
+   * Throws `OdinApiError` on failure (a `429` when asked more than 30 times a
+   * minute, a `503` when the env has no websocket signing key).
+   */
+  async getWsToken(channels: readonly string[]): Promise<WsToken> {
+    const key = this.currentApiKey();
+    try {
+      const response = await this._httpClient.post<
+        WsTokenResponse,
+        { channels: string[] }
+      >(
+        `${this._baseUrl}/ws/token`,
+        { channels: [...channels] },
+        key ? { headers: { Authorization: `Bearer ${key}` } } : undefined
+      );
+      return toWsToken(response);
+    } catch (error) {
+      throw toApiError(error, "Failed to get a websocket token");
+    }
+  }
+}
+
+type WsTokenResponse = {
+  token: string;
+  expires_at: string;
+  granted?: string[];
+  denied?: WsTokenDenial[];
+};
+
+function toWsToken(response: WsTokenResponse): WsToken {
+  const expiresAt = new Date(response.expires_at);
+  if (typeof response.token !== "string" || Number.isNaN(expiresAt.getTime())) {
+    throw new Error("Malformed websocket token response");
+  }
+  return {
+    token: response.token,
+    expiresAt,
+    granted: response.granted ?? [],
+    denied: response.denied ?? [],
+  };
 }
 
 /**

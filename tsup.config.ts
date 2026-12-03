@@ -5,6 +5,8 @@ export default defineConfig({
     index: "src/index.ts",
     // `odin-connect/api`: reads without OdinConnect (see src/api/index.ts).
     "api/index": "src/api/index.ts",
+    // `odin-connect/ws`: the websocket client (see src/ws/index.ts).
+    "ws/index": "src/ws/index.ts",
   },
   format: ["esm"],
   target: "es2022",
