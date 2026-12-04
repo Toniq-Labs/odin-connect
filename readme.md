@@ -252,7 +252,7 @@ const odinConnect = new OdinConnect({
   lang: "en",         // Popup UI language: "en" | "zh" (default "en")
   mode: "auto",       // "auto" (default) | "popup" | "redirect", see below
   sessionCheckIntervalMs: 300_000, // session check interval (default 5 min), see below
-  sessionKey: "p256", // "ed25519" (default) | "p256" (non-extractable), see "The session key"
+  sessionKey: "ed25519", // default; "p256" (non-extractable) only once Odin accepts it, see "The session key"
 });
 ```
 
