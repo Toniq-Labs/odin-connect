@@ -8,7 +8,8 @@
  * the page is open but cannot copy it. Stored sessions and pending redirects
  * only hold a reference to it (`idb:<id>`).
  *
- * Elsewhere it falls back to the extractable Ed25519 key of 2.0/2.1, stored as
+ * It is opt-in (`sessionKey: "p256"`); by default, and in these cases even
+ * with it, new connects use the extractable Ed25519 key of 2.0/2.1, stored as
  * JSON:
  * - `env: "legacy"`: legacy.odin.fun and odin-api `/v1` accept no P-256 key yet;
  * - no WebCrypto or no working IndexedDB (some wallet in-app browsers);
@@ -19,6 +20,15 @@
 import { ECDSAKeyIdentity, Ed25519KeyIdentity } from "@dfinity/identity";
 
 export type SessionKey = Ed25519KeyIdentity | ECDSAKeyIdentity;
+
+/**
+ * Which key new connects use (`sessionKey` option). `"ed25519"` (default):
+ * the extractable key of 2.0/2.1, so the deprecated `restoreSession()` has the
+ * delegation identity synchronously after a reload. `"p256"`: the
+ * non-extractable P-256 key; the identity after a reload only arrives with
+ * `ready()`. Stored sessions restore with either setting.
+ */
+export type SessionKeyType = "ed25519" | "p256";
 
 /** A session key and how to find it again (`SessionData.sessionKey`). */
 export interface HeldSessionKey {

@@ -28,6 +28,7 @@ import {
   SessionKey,
   SessionKeyStore,
   SESSION_KEY_SWEEP_AGE_MS,
+  SessionKeyType,
 } from "./session-key";
 import { isDelegationValid } from "../utils/session";
 import { OdinLang } from "../models/lang";
@@ -85,6 +86,14 @@ export interface AppInitOptions {
    * `401`. Only sessions with an API key (`requires_api`) are checked.
    */
   sessionCheckIntervalMs?: number;
+  /**
+   * The session key of new connects: `"ed25519"` (default, extractable, as in
+   * 2.0/2.1) or `"p256"` (non-extractable, kept in IndexedDB). Opt in once the
+   * app reads the delegation identity from `state.user` or after `ready()`:
+   * with `"p256"` the deprecated `restoreSession()` has no identity after a
+   * reload. Stored sessions restore with either setting. See `SessionKeyType`.
+   */
+  sessionKey?: SessionKeyType;
 }
 
 /** A connect result that passed every check, before it is bound to an instance. */
@@ -495,6 +504,8 @@ export class Connect {
 
   /** Generate the next connect's P-256 key in the background. */
   private prepareSessionKey(): void {
+    // opt-in: restoreSession() can't have a P-256 identity synchronously
+    if (this._appInfo?.sessionKey !== "p256") return;
     // legacy.odin.fun and odin-api /v1 accept no P-256 key yet
     if (this.currentEnv === "legacy") return;
     void generateP256SessionKey().then((key) => {

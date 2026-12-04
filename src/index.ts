@@ -15,6 +15,7 @@ export type {
   OdinStateListener,
 } from "./services/state";
 export { INITIAL_ODIN_STATE } from "./services/state";
+export type { SessionKeyType as OdinSessionKeyType } from "./services/session-key";
 export { ConnectVerificationError as OdinConnectVerificationError } from "./services/verify-connect";
 export { isInAppBrowser } from "./utils/in-app-browser";
 export type { User as OdinUser } from "./models/user";

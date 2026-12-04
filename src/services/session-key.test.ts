@@ -40,7 +40,12 @@ function storedSession(slug: string, env: string) {
 const instances: Connect[] = [];
 
 function create(options: ConstructorParameters<typeof Connect>[0] = {}) {
-  const connect = new Connect({ name: "test", env: "dev", ...options });
+  const connect = new Connect({
+    name: "test",
+    env: "dev",
+    sessionKey: "p256",
+    ...options,
+  });
   instances.push(connect);
   return connect;
 }
@@ -184,6 +189,34 @@ describe("non-extractable P-256 session key (SDK-6)", () => {
     const { url } = await popupConnect(connect, { requires_api: true });
     expect(pubkeyLength(url)).toBe(P256_SPKI_LENGTH);
     expect(storedSession("test-248", "dev").sessionKey).toBe("");
+  });
+
+  it("is opt-in: without sessionKey: \"p256\" connects use Ed25519", async () => {
+    const connect = create({ sessionKey: undefined });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(connect["_nextKey"]).toBeNull();
+    const { url } = await popupConnect(connect, {
+      requires_delegation: true,
+      targets: [TARGET],
+    });
+    expect(pubkeyLength(url)).toBe(ED25519_SPKI_LENGTH);
+    const ref = storedSession("test-248", "dev").sessionKey;
+    expect(idbKeyId(ref)).toBeNull();
+    // 1.6.0 code: the identity is there synchronously after a reload
+    const restored = create({ sessionKey: undefined }).restoreSession();
+    expect(restored?.getIdentity()).not.toBeNull();
+  });
+
+  it("a P-256 session still restores after the app turns the option off", async () => {
+    const connect = await createWithKey();
+    const { message } = await popupConnect(connect, {
+      requires_delegation: true,
+      targets: [TARGET],
+    });
+    const state = await create({ sessionKey: "ed25519" }).ready();
+    expect(state.user?.getIdentity()?.getPrincipal().toText()).toBe(
+      message.principal
+    );
   });
 
   it("falls back to Ed25519 when the P-256 key isn't ready yet", async () => {

@@ -374,10 +374,11 @@ change is required; do these checks:
 
 ## Upgrading from 2.1 to 2.2
 
-2.2 makes the connect session key a non-extractable ECDSA P-256 key kept in
-IndexedDB (with an Ed25519 fallback on `env: "legacy"` and in browsers
-without WebCrypto or IndexedDB). No code change is required; do these
-checks:
+2.2 adds an opt-in non-extractable ECDSA P-256 session key kept in
+IndexedDB: `new OdinConnect({ ..., sessionKey: "p256" })` (with an Ed25519
+fallback on `env: "legacy"` and in browsers without WebCrypto or
+IndexedDB). The default, `"ed25519"`, behaves as 2.1, so the upgrade alone
+needs no code change. Turn the option on only after steps 2 and 3 pass:
 
 1. `npm install odin-connect@^2.2.0` and regenerate the lockfile.
 2. Find code that builds canister actors from the delegation identity
@@ -394,6 +395,8 @@ checks:
 4. Find code that reads the stored session itself (`SessionData`,
    `localStorage` keys starting with `odin_connect:`). `sessionKey` is now
    `idb:<id>`, the Ed25519 key's JSON, or `""`; do not parse it as a key.
-5. Verify: connect with `requires_delegation`, reload, and make one
+5. Add `sessionKey: "p256"` to the `OdinConnect` options. If step 2 found
+   `restoreSession()` code you can't move, leave the option out.
+6. Verify: connect with `requires_delegation`, reload, and make one
    canister call with the identity from `state.user`. Sessions stored by
    2.1 must still restore after the upgrade.
