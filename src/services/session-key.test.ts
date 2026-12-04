@@ -328,6 +328,35 @@ describe("non-extractable P-256 session key (SDK-6)", () => {
       await vi.waitFor(async () => expect(await keys.get(id)).toBeNull());
     });
 
+    it("disconnect() while the key is being written: no navigation, key deleted", async () => {
+      const connect = await createWithKey({ mode: "redirect" });
+      const navigate = vi
+        .spyOn(connect["_window"], "navigate")
+        .mockImplementation(() => {});
+      const put = vi.spyOn(SessionKeyStore.prototype, "put");
+      void connect.connect({ requires_delegation: true, targets: [TARGET] });
+      expect(put).toHaveBeenCalledOnce();
+      connect.disconnect();
+      const id = put.mock.calls[0][0];
+      await put.mock.results[0].value;
+      await vi.waitFor(async () => expect(await keys.get(id)).toBeNull());
+      expect(navigate).not.toHaveBeenCalled();
+      expect(Object.values({ ...sessionStorage }).join("")).not.toContain(id);
+    });
+
+    it("a newer connect while the key is being written: only the newer one navigates", async () => {
+      const connect = await createWithKey({ mode: "redirect" });
+      const navigate = vi
+        .spyOn(connect["_window"], "navigate")
+        .mockImplementation(() => {});
+      void connect.connect({ requires_delegation: true, targets: [TARGET] });
+      void connect.connect({ requires_api: true });
+      await vi.waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(navigate).toHaveBeenCalledOnce();
+      const url = navigate.mock.calls[0][0] as URL;
+      expect(url.searchParams.get("state")).toBe(connect.state.request?.id);
+    });
 
     it("another tab's sweep leaves a slow redirect's key alone", async () => {
       const connect = await createWithKey({ mode: "redirect" });

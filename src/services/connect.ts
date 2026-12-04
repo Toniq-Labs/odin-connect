@@ -743,13 +743,27 @@ export class Connect {
             })
         );
       const { id, keyPair } = sessionKey;
+      const generation = this.disconnectGeneration;
+      // still this request after the asynchronous key write: a disconnect()
+      // or a newer request meanwhile must not navigate away or overwrite the
+      // pending slot
+      const current = () =>
+        this._store.state.request?.id === requestId &&
+        generation === this.disconnectGeneration;
       const started =
         id && keyPair
           ? // the key must be in IndexedDB before the tab leaves; if it
             // can't be stored, fall back to an Ed25519 key
             this._keys.put(id, keyPair).then(
-              () => start(sessionKey),
-              () => start(ed25519SessionKey())
+              () => {
+                if (current()) return start(sessionKey);
+                void this._keys.delete(id).catch(() => {});
+                return new Promise<ConnectedUser>(() => {});
+              },
+              () =>
+                current()
+                  ? start(ed25519SessionKey())
+                  : new Promise<ConnectedUser>(() => {})
             )
           : start(sessionKey);
       return quiet(
