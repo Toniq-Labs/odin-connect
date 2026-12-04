@@ -162,6 +162,24 @@ describe("OdinWs connection", () => {
     expect(msg.data.token).toBeNull();
   });
 
+  it("re-casts token amounts, holder totals included, to bigint", async () => {
+    const TOKEN = odinChannels.tokenUpdates("2jjj");
+    const ws = new OdinWs({ WebSocket: FakeSocket, getToken: grantAll() });
+    const handler = vi.fn();
+    const { socket } = await openWith(ws, TOKEN, handler);
+    socket.receive({ type: "subscription_ack", data: { subscribed: [TOKEN] } });
+    socket.receive(
+      `{"type":"message","channel":"${TOKEN}","seq":1,"data":{"kind":"updated","token":` +
+        `{"id":"2jjj","total_supply":21000000000000000000000,"holder_top":12345678901234567890,` +
+        `"holder_dev":42,"holder_count":7}}}`
+    );
+    const data = handler.mock.calls[0][0].data;
+    expect(data.total_supply).toBe(21000000000000000000000n);
+    expect(data.holder_top).toBe(12345678901234567890n);
+    expect(data.holder_dev).toBe(42n);
+    expect(data.holder_count).toBe(7);
+  });
+
   it("parses balances and the BTC price", async () => {
     const BAL = odinChannels.userBalances("p");
     const ws = new OdinWs({ WebSocket: FakeSocket, getToken: grantAll() });

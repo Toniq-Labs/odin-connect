@@ -73,8 +73,10 @@ export interface OdinWsTokenRow {
   swap_volume: number;
   swap_volume_24: number;
   holder_count: number;
-  holder_top: number;
-  holder_dev: number;
+  /** Sum of all holders' balances, in token units (despite the name). */
+  holder_top: bigint;
+  /** The creator's balance, in token units. */
+  holder_dev: bigint;
   power_holder_count: number;
   comment_count: number;
   last_comment_time: string | null;
@@ -321,6 +323,8 @@ const TOKEN_BIGINTS = [
   "user_btc_liquidity",
   "user_token_liquidity",
   "user_lp_tokens",
+  "holder_top",
+  "holder_dev",
 ] as const;
 const COMMENT_NUMBERS = ["id", "reply_to", "reposts", "community"] as const;
 
