@@ -368,9 +368,11 @@ change is required; do these checks:
    focus). Leave the default unless the owner asks.
 5. Verify: connect with `requires_api`, log out on odin.fun in another tab,
    then come back to the app tab after 5 minutes (or reload it); the app
-   shows the user as logged out (on `env: "legacy"` only once legacy.odin.fun
-   and odin-api `/v1` support it; until then skip this check). Starting an action after the odin.fun
-   logout also logs the user out, with `request.error === "session_revoked"`.
+   shows the user as logged out (on `env: "legacy"` only once odin-api `/v1`
+   turns on its session store; until then skip this check). Starting an
+   action after the odin.fun logout also logs the user out, with
+   `request.error === "session_revoked"`; the app shows the logout notice,
+   not an action error, and does not retry the action.
 
 ## Upgrading from 2.1 to 2.2
 
