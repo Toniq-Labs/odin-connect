@@ -378,7 +378,8 @@ change is required; do these checks:
 IndexedDB: `new OdinConnect({ ..., sessionKey: "p256" })` (with an Ed25519
 fallback on `env: "legacy"` and in browsers without WebCrypto or
 IndexedDB). The default, `"ed25519"`, behaves as 2.1, so the upgrade alone
-needs no code change. Turn the option on only after steps 2 and 3 pass:
+needs no code change. Turn the option on only after steps 2 and 3 pass
+and Odin accepts P-256 keys in the app's environment (step 5):
 
 1. `npm install odin-connect@^2.2.0` and regenerate the lockfile.
 2. Find code that builds canister actors from the delegation identity
@@ -395,8 +396,16 @@ needs no code change. Turn the option on only after steps 2 and 3 pass:
 4. Find code that reads the stored session itself (`SessionData`,
    `localStorage` keys starting with `odin_connect:`). `sessionKey` is now
    `idb:<id>`, the Ed25519 key's JSON, or `""`; do not parse it as a key.
-5. Add `sessionKey: "p256"` to the `OdinConnect` options. If step 2 found
-   `restoreSession()` code you can't move, leave the option out.
-6. Verify: connect with `requires_delegation`, reload, and make one
-   canister call with the identity from `state.user`. Sessions stored by
+5. Add `sessionKey: "p256"` to the `OdinConnect` options, but only if Odin
+   accepts P-256 keys in the app's environment. That support (odin.fun's
+   authorize page and odin-api's `POST /connect/verify`) ships separately
+   from the SDK, on `dev` first; `prod` and `staging` share odin-api `/v2`.
+   Until it is live, a connect with the option ends `"unverified"`, with no
+   fallback. If you can't confirm it, leave the option out and tell the
+   user. If step 2 found `restoreSession()` code you can't move, leave the
+   option out too. If the app's backend verifies logins with
+   `odin-auth-verify`, it needs 0.0.4 or later.
+6. Verify: connect with `requires_delegation` (it must succeed, not end
+   `"unverified"`), reload, and make one canister call with the identity
+   from `state.user`. Sessions stored by
    2.1 must still restore after the upgrade.
