@@ -369,6 +369,34 @@ describe("non-extractable P-256 session key (SDK-6)", () => {
     expect(await keys.get(sessionId)).not.toBeNull();
   });
 
+
+  it("reopens IndexedDB after the browser closed the connection", async () => {
+    const spare = (await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["sign", "verify"]
+    )) as CryptoKeyPair;
+    await keys.put("a", spare); // opens and caches the connection
+    // a newer SDK version in another tab upgrades the database: the cached
+    // connection must close (or that upgrade is blocked) and be dropped
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("odin_connect", 2);
+      request.onsuccess = () => {
+        request.result.close();
+        resolve();
+      };
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error("blocked"));
+    });
+    await new Promise<void>((resolve) => {
+      const request = indexedDB.deleteDatabase("odin_connect");
+      request.onsuccess = request.onerror = () => resolve();
+    });
+    // the next call reopens instead of using the closed connection
+    await keys.put("a", spare);
+    expect(await keys.get("a")).not.toBeNull();
+  });
+
   it("a delegation chain to the P-256 key is what odin-api and the SDK check", async () => {
     const connect = await createWithKey();
     const { url, message } = await popupConnect(connect, {

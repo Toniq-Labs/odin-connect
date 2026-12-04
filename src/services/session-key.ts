@@ -62,20 +62,32 @@ let dbPromise: Promise<IDBDatabase> | null = null;
 
 function openDb(): Promise<IDBDatabase> {
   if (!dbPromise) {
-    dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+    const opening: Promise<IDBDatabase> = new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
         if (!request.result.objectStoreNames.contains(STORE)) {
           request.result.createObjectStore(STORE);
         }
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        const db = request.result;
+        // closed by the browser (site data cleared) or asked to close by a
+        // newer SDK version in another tab: let it go and reopen next time
+        const release = () => {
+          db.close();
+          if (dbPromise === opening) dbPromise = null;
+        };
+        db.onclose = release;
+        db.onversionchange = release;
+        resolve(db);
+      };
       request.onerror = () => reject(request.error);
       request.onblocked = () => reject(new Error("IndexedDB is blocked"));
     });
+    dbPromise = opening;
     // a failed open is retried next time (e.g. a transient error)
-    dbPromise.catch(() => {
-      dbPromise = null;
+    opening.catch(() => {
+      if (dbPromise === opening) dbPromise = null;
     });
   }
   return dbPromise;
