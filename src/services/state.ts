@@ -92,9 +92,10 @@ export type OdinRequestState = {
      * Why it is `"failed"` or `"unverified"`. On `"rejected"`: the reason
      * code (`OdinRejectReason`) when the user went back to the app from an
      * Odin error screen or closed the popup; absent when the user simply
-     * declined.
+     * declined. Typed so editors suggest the known reject reasons; any other
+     * string (a failure message) still fits.
      */
-    error?: string;
+    error?: OdinRejectReason | (string & {});
   };
 }[keyof OdinRequestInput];
 

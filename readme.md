@@ -609,7 +609,7 @@ leaves `error` unset. Popup promises still reject with the 1.6.0 text
 | `missing_request_id` | No request id, or no identity, to bind the identity proof. |
 | `unsupported_identity` | The user's wallet cannot sign the identity proof. |
 | `no_action` | Odin has no authorize page for this action. |
-| `session_revoked` | The user is logged out on odin.fun, so the action cannot run. The SDK logs the user out too (`state.user` becomes `null`, `state.logoutReason` is `"revoked"`); the request stays `"rejected"`. |
+| `session_revoked` | The user is logged out on odin.fun, so the action cannot run. The SDK logs the user out too (`state.user` becomes `null`, `state.logoutReason` is `"revoked"`); the request stays `"rejected"`. Show the logout notice (from `logoutReason`), not an action error, and don't retry the action: it needs a new connect. A 1.6.0-style popup promise still rejects with the action's failure text, so check `request.error` before showing it. |
 | `popup_closed` | Set by the SDK, popup mode only: the popup was closed without an answer (checked every 500 ms, then a 1.5 s grace period for an answer posted just before the close). |
 | `navigated_back` | Set by the SDK, redirect mode only: the user pressed Back on Odin and the browser restored the app page from its back-forward cache without a result. |
 
@@ -644,10 +644,10 @@ A stored session with an API key (`requires_api`) ends when odin-api stops
 accepting its JWT: it expired, or the user logged out on odin.fun. The SDK
 then logs the user out: `state.user` becomes `null` and the stored session and
 API key are cleared, so apps that render from `state` need no code for it.
-On `env: "legacy"` (legacy.odin.fun and odin-api `/v1`) this starts once
-legacy.odin.fun and `/v1` support it; until then the user stays logged in
-until a request sent with the API key is refused (even past the key's
-expiry). Unlike `disconnect()`, `state.request` is kept, so a request in flight still
+On `env: "legacy"` (legacy.odin.fun and odin-api `/v1`) the session check
+runs too, but a logout on legacy.odin.fun ends app sessions only once `/v1`
+turns on its session store; until then only an expired or refused key
+logs the user out there. Unlike `disconnect()`, `state.request` is kept, so a request in flight still
 settles (e.g. a `createToken` whose image upload got the `401` ends as
 `"failed"`).
 
@@ -665,10 +665,11 @@ settles (e.g. a `createToken` whose image upload got the `401` ends as
 - **Any action:** when Odin rejects an action with `session_revoked` (the
   user is logged out on odin.fun), the SDK logs the user out at once, with or
   without an API key. The request stays `"rejected"` with that `error`.
+  Show the logout notice, not an action error, and don't retry the action.
 - Being offline, a `5xx` or a `403` is not a logout: the session is kept and
-  the next load or focus checks again. On `env: "legacy"`, a `404`
-  (odin-api `/v1` has no session check yet) is not a logout either; the SDK
-  then asks again after `sessionCheckIntervalMs`.
+  the next load or focus checks again. On `env: "legacy"`, a `404` (from a
+  `/v1` deployment without the session check) is not a logout either; the
+  SDK then asks again after `sessionCheckIntervalMs`.
 
 `state.logoutReason` says why, when the SDK logged the user out on its own:
 `"revoked"` (the user is logged out on odin.fun: an action came back with
