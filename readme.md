@@ -18,6 +18,7 @@ A TypeScript SDK for integrating with the [Odin](https://odin.fun) decentralized
 - [State and sessions](#state-and-sessions)
 - [Migrating to 2.0.0](#migrating-to-200)
   - [Upgrading from 2.0 to 2.1](#upgrading-from-20-to-21)
+  - [Upgrading from 2.1 to 2.2](#upgrading-from-21-to-22)
   - [`odinConnect.api` deprecations](#odinconnectapi-deprecations)
 - [Connected User Operations](#connected-user-operations)
   - [Fetching User Data](#fetching-user-data)
@@ -254,6 +255,7 @@ const odinConnect = new OdinConnect({
   lang: "en",         // Popup UI language: "en" | "zh" (default "en")
   mode: "auto",       // "auto" (default) | "popup" | "redirect", see below
   sessionCheckIntervalMs: 300_000, // session check interval (default 5 min), see below
+  sessionKey: "p256", // "ed25519" (default) | "p256" (non-extractable), see "The session key"
 });
 ```
 
@@ -318,6 +320,12 @@ const identity = odinConnect.user?.getIdentity();
 // Use identity with @dfinity/agent
 ```
 
+The identity signs with the connect's session key. With `sessionKey: "p256"`
+(2.2.0+, opt-in) that is a non-extractable ECDSA P-256 key where the browser
+allows it (see [The session key](#the-session-key)). After a reload that key
+comes from IndexedDB, so the identity is there once `ready()` has finished;
+the deprecated `restoreSession()` returns the user without it before that.
+
 > [!IMPORTANT]
 > **Every target canister must trust your app's origin.** Each canister listed in `targets` must return your app's origin from its [`icrc28_trusted_origins()`](https://github.com/dfinity/wg-identity-authentication) method. The Odin frontend verifies this against **all** targets before issuing a delegation.
 >
@@ -360,7 +368,42 @@ analytics capturing `location.href` or third-party scripts can read it before
 the SDK does. Without the binding, whoever read it first could redeem it at
 `/connect/verify` for the user's JWT. With it, redeeming the proof needs a
 signature from the session secret, which stayed in your page (popup: in
-memory; redirect: in that tab's `sessionStorage` until the result is read).
+memory; redirect: a P-256 key in IndexedDB, or an Ed25519 key in that tab's
+`sessionStorage`, until the result is read).
+
+#### The session key
+
+Since 2.2.0 an app can opt in to a **non-extractable ECDSA P-256 session
+key** (WebCrypto, `extractable: false`) with `sessionKey: "p256"`. The
+default stays `"ed25519"`, the extractable key of 2.0 and 2.1, because the
+deprecated `restoreSession()` can only return the delegation identity
+synchronously with it. Opt in once your app reads the identity from
+`state.user` or after `await ready()`.
+
+With `"p256"`, where the browser allows it, the key's `CryptoKeyPair` stays
+in IndexedDB (database `odin_connect`); the stored session and the pending
+redirect only hold a reference to it (`idb:<id>`). A script running on your
+page can still use the key while the page is open, but it can no longer copy
+it out of `localStorage` or `sessionStorage` and use it elsewhere. The key is
+only kept for a session with a delegation, and is deleted when the session
+ends. It is written to IndexedDB before the session is saved; if the browser
+can't store it, the session stays in memory for this page only and is not
+restored on reload.
+
+Even with `"p256"`, the SDK falls back to the Ed25519 key:
+- on `env: "legacy"` (legacy.odin.fun and odin-api `/v1` accept no P-256
+  key yet);
+- in browsers without WebCrypto or a working IndexedDB (some wallet in-app
+  browsers);
+- for a connect started within the first milliseconds after the page loads,
+  before the P-256 key (generated in the background) is ready.
+
+Stored sessions restore with either setting: sessions stored by 2.0 and 2.1
+keep their Ed25519 key until they expire, and a P-256 session still restores
+if the app later goes back to `"ed25519"`. If
+IndexedDB is cleared while `localStorage` is not, a session with a
+delegation can't be restored; the next load drops it and the user connects
+again.
 
 If any step fails, `state.request` is `{ action: "connect", status:
 "unverified", error }` in both modes, and a popup `connect()` promise rejects
@@ -517,10 +560,10 @@ type OdinRequestState = {
 
 | Member | |
 |--------|-|
-| `ready(): Promise<OdinState>` | Restores the stored session and applies a redirect result. Started by the constructor; idempotent; never rejects. Without a redirect result the state is `"ready"` right after construction. |
+| `ready(): Promise<OdinState>` | Restores the stored session and applies a redirect result. Started by the constructor; idempotent; never rejects. Without a redirect result the state is `"ready"` right after construction, except when the stored session's key is a P-256 key: it is read from IndexedDB first, so the state stays `"initializing"` for a moment (subscribe, or `await ready()`). |
 | `state` / `getState()` | The current snapshot. A new frozen object after every change, the same object in between (what `useSyncExternalStore` needs). |
 | `getServerState()` | Always `INITIAL_ODIN_STATE` (`"initializing"`, no user, no request); `useSyncExternalStore`'s `getServerSnapshot`. |
-| `restoreSession()` | Deprecated (1.6.0). Synchronous: the stored session's user (`state.user` once `ready()` finished). Does not apply a redirect result. |
+| `restoreSession()` | Deprecated (1.6.0). Synchronous: the stored session's user (`state.user` once `ready()` finished). Does not apply a redirect result. Before `ready()` finished, a user whose session key is a P-256 key (IndexedDB) has no `getIdentity()` yet. |
 | `subscribe(listener)` | Calls `listener(state)` after every change, not on subscribe (read `state` after `await ready()`). Returns the unsubscribe function. |
 | `user` | `state.user`. |
 | `disconnect()` | Clears the stored session and the API key; `user` and `request` become `null`. |
@@ -657,6 +700,7 @@ const odinConnect = new OdinConnect({
 > - Sessions with a delegation chain are automatically invalidated when the delegation expires.
 > - Calling `disconnect()` in one tab clears the session for all tabs on the same origin.
 > - In environments where `localStorage` is unavailable (SSR, strict privacy mode), session persistence is silently skipped.
+> - A P-256 session key lives in IndexedDB, next to the session in `localStorage`; clearing only one of them ends a session with a delegation.
 > - On a server (no `window`) the constructor does not touch the browser and `state` stays `"initializing"`.
 
 ## Migrating to 2.0.0
@@ -795,6 +839,30 @@ required. What to know:
 - **`sessionCheckIntervalMs`** (constructor option, default 5 minutes): how
   often the SDK asks odin-api whether the session is still alive. The check
   uses `api.odin.fun`, which the CSP must already allow since 2.0.
+
+### Upgrading from 2.1 to 2.2
+
+2.2.0 adds an opt-in non-extractable session key, `sessionKey: "p256"` (see
+[The session key](#the-session-key)). There is no breaking change: without
+the option, nothing changes. Before you turn it on:
+
+- **The delegation identity after a reload arrives with `ready()`.** The
+  P-256 key is read from IndexedDB, which is asynchronous. `state.user`
+  (after `ready()`) has it; the deprecated `restoreSession()` called before
+  `ready()` finished returns the user with `getIdentity()` still `null`.
+  Build canister actors from `state.user`, or after `await ready()`.
+- **`state.status` can stay `"initializing"` briefly after construction.**
+  Restoring a session whose key is a P-256 key waits for IndexedDB, so code
+  that reads `state` once right after `new OdinConnect()` may see
+  `"initializing"` and no user. Subscribe (or `await ready()`) instead.
+- **Stored sessions keep working** with either setting: 2.0/2.1 sessions
+  keep their Ed25519 key until they expire; new connects use a P-256 key
+  where the browser allows it.
+- **`SessionData.sessionKey`** (if your code reads the stored session) is now
+  `idb:<id>` for a P-256 key, the Ed25519 key's JSON for the fallback, or
+  `""` for a session without a delegation (no key is kept for it).
+- Clearing only IndexedDB, or only `localStorage`, ends a session with a
+  delegation; the user connects again.
 
 ### `odinConnect.api` deprecations
 
