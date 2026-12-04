@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-npm run build          # bundle src/index.ts and src/api/index.ts -> dist/ via tsup (ESM, minified, .d.ts, shared chunk)
+npm run build          # bundle src/index.ts, src/api/index.ts and src/ws/index.ts -> dist/ via tsup (ESM, minified, .d.ts, shared chunk)
 npm test               # vitest (watch mode by default)
 npx vitest run         # single non-watch run (what CI effectively needs)
 npx vitest run src/api/api.test.ts   # one test file
