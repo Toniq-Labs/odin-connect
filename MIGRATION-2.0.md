@@ -387,9 +387,13 @@ checks:
    `restoreSession()` called before `ready()` returns the user with
    `getIdentity()` still `null`; move such code after `ready()` or into the
    state handler.
-3. Find code that reads the stored session itself (`SessionData`,
+3. Find code that reads `odin.state` (or `getState()`) once right after
+   `new OdinConnect()` and expects `status === "ready"` without a redirect.
+   With a P-256 session stored the status stays `"initializing"` until
+   IndexedDB is read; subscribe or `await odin.ready()` instead.
+4. Find code that reads the stored session itself (`SessionData`,
    `localStorage` keys starting with `odin_connect:`). `sessionKey` is now
    `idb:<id>`, the Ed25519 key's JSON, or `""`; do not parse it as a key.
-4. Verify: connect with `requires_delegation`, reload, and make one
+5. Verify: connect with `requires_delegation`, reload, and make one
    canister call with the identity from `state.user`. Sessions stored by
    2.1 must still restore after the upgrade.

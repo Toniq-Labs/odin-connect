@@ -548,7 +548,7 @@ type OdinRequestState = {
 
 | Member | |
 |--------|-|
-| `ready(): Promise<OdinState>` | Restores the stored session and applies a redirect result. Started by the constructor; idempotent; never rejects. Without a redirect result the state is `"ready"` right after construction. |
+| `ready(): Promise<OdinState>` | Restores the stored session and applies a redirect result. Started by the constructor; idempotent; never rejects. Without a redirect result the state is `"ready"` right after construction, except when the stored session's key is a P-256 key: it is read from IndexedDB first, so the state stays `"initializing"` for a moment (subscribe, or `await ready()`). |
 | `state` / `getState()` | The current snapshot. A new frozen object after every change, the same object in between (what `useSyncExternalStore` needs). |
 | `getServerState()` | Always `INITIAL_ODIN_STATE` (`"initializing"`, no user, no request); `useSyncExternalStore`'s `getServerSnapshot`. |
 | `restoreSession()` | Deprecated (1.6.0). Synchronous: the stored session's user (`state.user` once `ready()` finished). Does not apply a redirect result. Before `ready()` finished, a user whose session key is a P-256 key (IndexedDB) has no `getIdentity()` yet. |
@@ -839,6 +839,10 @@ code change is required. What to know:
   (after `ready()`) has it; the deprecated `restoreSession()` called before
   `ready()` finished returns the user with `getIdentity()` still `null`.
   Build canister actors from `state.user`, or after `await ready()`.
+- **`state.status` can stay `"initializing"` briefly after construction.**
+  Restoring a session whose key is a P-256 key waits for IndexedDB, so code
+  that reads `state` once right after `new OdinConnect()` may see
+  `"initializing"` and no user. Subscribe (or `await ready()`) instead.
 - **Sessions stored by 2.0 and 2.1 keep working** with their Ed25519 key
   until they expire. New connects use a P-256 key where the browser allows
   it.
