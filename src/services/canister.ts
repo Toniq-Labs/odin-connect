@@ -17,6 +17,7 @@ import {
   StateStore,
 } from "./state";
 import { WindowClient } from "./window";
+import { SDK_VERSION, warnIfSdkOutdated } from "./sdk-version";
 
 export interface SellOptions extends RedirectCallOptions {
   principal: string;
@@ -287,6 +288,7 @@ export class OdinCanisterClient {
   private createUrl(path: string, requestId: string = createRequestId()) {
     const url = new URL(`${this.origin}/${path}`);
     url.searchParams.append("v", PROTOCOL_VERSION);
+    url.searchParams.append("sdk_v", SDK_VERSION);
     url.searchParams.append("request_id", requestId);
     if (this._appInfo?.name) {
       url.searchParams.append("app_name", this._appInfo.name);
@@ -381,6 +383,7 @@ export class OdinCanisterClient {
           ) {
             window.removeEventListener("message", handleMessage);
             stopWatching();
+            warnIfSdkOutdated(event.data.sdk_outdated);
             const outcome = actionOutcome(
               action,
               event.data.message,
