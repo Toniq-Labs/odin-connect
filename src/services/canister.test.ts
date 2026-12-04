@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { OdinCanisterClient } from "./canister";
-import { OdinApiClient } from "./api";
+import { OdinApiClient } from "../api/api";
 import { WindowClient } from "./window";
 import { AppInitOptions } from "./connect";
 

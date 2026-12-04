@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DelegationChain, Ed25519KeyIdentity } from "@dfinity/identity";
-import { OdinApiClient } from "./api";
+import { OdinApiClient } from "../api/api";
 import { Connect, resetRedirectOutcomes } from "./connect";
 import { PENDING_REDIRECT_MAX_AGE_MS, REDIRECT_RESULT_KEY } from "./redirect";
 import {

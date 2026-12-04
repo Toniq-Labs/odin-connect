@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, Mock, vi } from "vitest";
 import axios from "axios";
 import { Ed25519KeyIdentity } from "@dfinity/identity";
-import { OdinApiClient } from "./api";
+import { OdinApiClient } from "../api/api";
 import {
   activityInstanceCount,
   AppInitOptions,
   Connect,
   resetRedirectOutcomes,
 } from "./connect";
-import { HttpClient } from "./http";
+import { HttpClient } from "../core/http";
 import { StateStore } from "./state";
 import type { ConnectedUser } from "./connected-user";
-import { SESSION_CHECK_INTERVAL_MS } from "../constants";
+import { SESSION_CHECK_INTERVAL_MS } from "../core/constants";
 
 vi.mock("axios");
 const mockedAxios = axios as unknown as Mock;

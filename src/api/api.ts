@@ -1,18 +1,18 @@
-import { Activity } from "../models/activity";
-import { Balance } from "../models/balance";
+import { Activity } from "../core/models/activity";
+import { Balance } from "../core/models/balance";
 import {
   Token,
   TokenFilterFields,
   TokenSortableFields,
   TokenWithBalance,
-} from "../models/token";
-import { User } from "../models/user";
-import { HttpClient, httpStatus } from "./http";
-import { createTokenValidators } from "../utils";
-import { AchievementCategory } from "../models/achievement";
-import { Transaction } from "../models/transactions";
-import { BASE_URL_ENV, IMAGE_CDN_ENV } from "../constants";
-import { Environment } from "../models/environment";
+} from "../core/models/token";
+import { User } from "../core/models/user";
+import { HttpClient, httpStatus } from "../core/http";
+import { createTokenValidators } from "../core/utils";
+import { AchievementCategory } from "../core/models/achievement";
+import { Transaction } from "../core/models/transactions";
+import { BASE_URL_ENV, IMAGE_CDN_ENV } from "../core/constants";
+import { Environment } from "../core/models/environment";
 import { OdinCommunitiesClient } from "./communities";
 import { toApiError } from "./api-error";
 

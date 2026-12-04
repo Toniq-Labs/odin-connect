@@ -17,15 +17,15 @@ export type {
 export { INITIAL_ODIN_STATE } from "./services/state";
 export type { SessionKeyType as OdinSessionKeyType } from "./services/session-key";
 export { ConnectVerificationError as OdinConnectVerificationError } from "./services/verify-connect";
-export { isInAppBrowser } from "./utils/in-app-browser";
-export type { User as OdinUser } from "./models/user";
-export type { Balance as OdinBalance } from "./models/balance";
+export { isInAppBrowser } from "./services/in-app-browser";
+export type { User as OdinUser } from "./core/models/user";
+export type { Balance as OdinBalance } from "./core/models/balance";
 export type {
   BaseToken as OdinBaseToken,
   Token as OdinToken,
   TokenWithBalance as OdinTokenWithBalance,
-} from "./models/token";
-export type { Activity as OdinActivity } from "./models/activity";
+} from "./core/models/token";
+export type { Activity as OdinActivity } from "./core/models/activity";
 export type {
   Community as OdinCommunity,
   CommunityListItem as OdinCommunityListItem,
@@ -44,14 +44,14 @@ export type {
   ChatAccessDenialReason as OdinChatAccessDenialReason,
   CommunitySortableFields as OdinCommunitySortableFields,
   CommunityFilterFields as OdinCommunityFilterFields,
-} from "./models/community";
-export type { OdinCommunitiesClient } from "./services/communities";
-export type { Transaction as OdinTransaction } from "./models/transactions";
+} from "./core/models/community";
+export type { OdinCommunitiesClient } from "./api/communities";
+export type { Transaction as OdinTransaction } from "./core/models/transactions";
 export type {
   Achievement as OdinAchievement,
   AchievementCategory as OdinAchievementCategory,
-} from "./models/achievement";
-export type { OdinLang } from "./models/lang";
-export * as OdinUtils from "./utils";
+} from "./core/models/achievement";
+export type { OdinLang } from "./core/models/lang";
+export * as OdinUtils from "./core/utils";
 export type { SessionData } from "./services/storage";
 export type { ConnectedUser as OdinConnectedUser } from "./services/connected-user";

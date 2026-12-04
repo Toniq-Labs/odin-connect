@@ -1,11 +1,11 @@
-import { OdinApiClient, Pagination, Sort } from "./api";
+import { OdinApiClient, Pagination, Sort } from "../api/api";
 import {
   DelegationChain,
   DelegationIdentity,
   Ed25519KeyIdentity,
 } from "@dfinity/identity";
 import { ConnectedUser } from "./connected-user";
-import { Environment, ORIGINS } from "../models/environment";
+import { Environment, ORIGINS } from "../core/models/environment";
 import { WindowClient, WindowClientSettings } from "./window";
 import {
   ACTIONS,
@@ -30,9 +30,9 @@ import {
   SESSION_KEY_SWEEP_AGE_MS,
   SessionKeyType,
 } from "./session-key";
-import { isDelegationValid } from "../utils/session";
-import { OdinLang } from "../models/lang";
-import { DEFAULT_LANG, normalizeOdinLang } from "../utils/lang";
+import { isDelegationValid } from "../core/utils/session";
+import { OdinLang } from "../core/models/lang";
+import { DEFAULT_LANG, normalizeOdinLang } from "../core/utils/lang";
 import {
   ConnectMode,
   createRequestId,
@@ -46,7 +46,7 @@ import {
   CONNECT_PROOF_VERSION,
   PROTOCOL_VERSION,
   SESSION_CHECK_INTERVAL_MS,
-} from "../constants";
+} from "../core/constants";
 import {
   checkDelegationChain,
   checkProof,
