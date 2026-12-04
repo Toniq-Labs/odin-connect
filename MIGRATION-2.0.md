@@ -422,10 +422,15 @@ to. Do these checks:
    - `onUnauthorized`, `verifyConnect()`, `checkConnectSession()`: remove the
      call; `OdinConnect` does this itself. Read `state.logoutReason` to learn
      why a user was logged out.
-2. Errors: uploads, community calls and the connect calls now throw
-   `OdinApiError` (`name: "OdinApiError"`, same `message` as before, plus
-   `status`). Code that compared `error.name === "Error"` must check
-   `"OdinApiError"` instead; code that reads `error.message` needs no change.
+2. Errors: failed requests from uploads, community calls and the connect
+   calls now throw `OdinApiError` (`name: "OdinApiError"`, same `message` as
+   before, plus `status`). Code that compared `error.name === "Error"` for a
+   failed request must accept `"OdinApiError"` too. Checks made before a
+   request is sent still throw a plain `Error` (`name: "Error"`): upload
+   validation (`uploadImage`, `updateTokenImage`) and "API key is not set" on
+   uploads, `checkConnectSession()` and community mutations. Keep handling
+   both names around those calls. Code that reads `error.message` needs no
+   change.
    Plain reads (`getToken`, `getTokens`, …) on `odinConnect.api` still throw
    the axios error in 2.x; in 3.0 they throw `OdinApiError` too, so prefer
    `error.status` over `error.response?.status` in new code.

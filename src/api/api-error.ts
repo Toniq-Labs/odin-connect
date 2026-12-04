@@ -11,7 +11,16 @@ import { AxiosError } from "axios";
  * fail when an app ends up with two copies of the SDK.
  */
 export class OdinApiError extends Error {
-  override readonly name = "OdinApiError";
+  // On the prototype, not an own field, so `stack` (captured in `super()`)
+  // already starts with "OdinApiError: ".
+  static {
+    Object.defineProperty(this.prototype, "name", {
+      value: "OdinApiError",
+      writable: true,
+      configurable: true,
+    });
+  }
+  declare readonly name: "OdinApiError";
   // `declare`: no own `status: undefined` field when there was no response.
   declare readonly status?: number;
 
@@ -45,4 +54,17 @@ export function toApiError(error: unknown, fallback: string): Error {
   return error instanceof Error
     ? error
     : new OdinApiError(fallback, { cause: error });
+}
+
+/**
+ * Like `toApiError`, but anything that is not already an `OdinApiError`
+ * (a `TypeError` while processing an unexpected response, …) becomes one,
+ * keeping its message and the original error as `cause`. For calls that
+ * promise to throw only `OdinApiError`.
+ */
+export function toStrictApiError(error: unknown, fallback: string): OdinApiError {
+  const normalized = toApiError(error, fallback);
+  return normalized.name === "OdinApiError"
+    ? (normalized as OdinApiError)
+    : new OdinApiError(normalized.message || fallback, { cause: error });
 }

@@ -870,8 +870,10 @@ The release that adds [`odin-connect/api`](#reading-data-without-login-odin-conn
 has no breaking change. It marks `apiKey`, `onUnauthorized`,
 `verifyConnect()`, `checkConnectSession()`, `BASE_URL` and `ENV` on
 `odinConnect.api` as deprecated (removed from the public type in 3.0), and
-uploads, community calls and the connect calls now throw
-[`OdinApiError`](#errors) (same message, plus `status`). See
+failed requests from uploads, community calls and the connect calls now
+throw [`OdinApiError`](#errors) (same message, plus `status`). Checks made
+before a request is sent (upload validation, "API key is not set") still
+throw a plain `Error`. See
 `MIGRATION-2.0.md` for the checklist.
 
 ## Connected User Operations
@@ -1079,8 +1081,12 @@ try {
 Check `name` rather than `instanceof OdinApiError`: `instanceof` fails when an
 app ends up with two copies of the SDK.
 
-`OdinApi` throws `OdinApiError` from every method. On `odinConnect.api`,
-uploads, community calls and the connect calls throw it too, but the plain
+`OdinApi` throws `OdinApiError` from every method, including when a
+response cannot be processed (`cause` holds the original error). On
+`odinConnect.api`, failed requests from uploads, community calls and the
+connect calls throw it too; checks made before a request is sent (upload
+validation, "API key is not set" on uploads and mutations) still throw a
+plain `Error`. The plain
 reads (`getToken`, `getTokens`, `getUser`, …) still throw the axios error in
 2.x so existing `err.response.status` checks keep working. From 3.0 they
 throw `OdinApiError` as well.
@@ -1220,7 +1226,7 @@ const banner = odinConnect.api.communities.getBannerImageUrl(principal);
 | Filter | Type | Description |
 |--------|------|-------------|
 | `search` | `string` | Match username, bio or principal (max 128 chars) |
-| `role_in` | `OdinCommunityRole[]` | Only communities where the connected user holds one of these roles. Requires an API key (rejects with `"API key is not set"` otherwise); an empty array means no role filter. |
+| `role_in` | `OdinCommunityRole[]` | Only communities where the connected user holds one of these roles. Requires an API key (rejects with an `OdinApiError` `"API key is not set"` otherwise; not available on `OdinApi`); an empty array means no role filter. |
 
 #### Member actions
 

@@ -9,7 +9,7 @@ import {
   CommunityRole,
   CommunitySortableFields,
 } from "../core/models/community";
-import { toApiError } from "./api-error";
+import { toApiError, toStrictApiError } from "./api-error";
 import type { PaginatedResponse, Pagination, Sort } from "./api";
 import { HttpClient } from "../core/http";
 
@@ -45,8 +45,8 @@ export class OdinCommunitiesClient {
 
   /**
    * Public communities. `filters.role_in` requires an API key (rejects with
-   * "API key is not set" before any request); an empty `role_in` means no
-   * role filter.
+   * an `OdinApiError` "API key is not set" before any request); an empty
+   * `role_in` means no role filter.
    */
   async getCommunities(
     pagination: Pagination,
@@ -56,32 +56,29 @@ export class OdinCommunitiesClient {
     const params: Record<string, string | number> = { ...pagination };
     if (sort) params.sort = `${sort.field}:${sort.direction}`;
     if (filters.search !== undefined) params.search = filters.search;
-    if (filters.role_in?.length) {
-      this.authOptions(true); // role_in is a 400 without a key; fail like a mutation
-      params.role_in = filters.role_in.join(",");
-    }
-    const response = await this.request(
-      () =>
-        this._http.get<PaginatedResponse<CommunityListItem>>(
-          `${this._baseUrl}/communities`,
-          { params, ...this.authOptions(false) },
-        ),
-      "Failed to load communities",
-    );
-    return { ...response, data: response.data.map(castCommunity) };
+    if (filters.role_in?.length) params.role_in = filters.role_in.join(",");
+    return this.read(async () => {
+      // role_in is a 400 without a key; fail before any request.
+      if (params.role_in !== undefined) this.authOptions(true);
+      const response = await this._http.get<
+        PaginatedResponse<CommunityListItem>
+      >(`${this._baseUrl}/communities`, { params, ...this.authOptions(false) });
+      return { ...response, data: response.data.map(castCommunity) };
+    }, "Failed to load communities");
   }
 
   /** One community with the caller's membership and chat access. 403 when private and not a member. */
   async getCommunity(principal: string): Promise<CommunityDetail> {
-    const detail = await this.request(
-      () =>
-        this._http.get<CommunityDetail>(
-          `${this._baseUrl}/community/${principal}`,
-          this.authOptions(false),
+    return this.read(
+      async () =>
+        castDetail(
+          await this._http.get<CommunityDetail>(
+            `${this._baseUrl}/community/${principal}`,
+            this.authOptions(false),
+          ),
         ),
       "Failed to load community",
     );
-    return castDetail(detail);
   }
 
   /** Members, newest first. Private communities: members only. */
@@ -92,15 +89,13 @@ export class OdinCommunitiesClient {
   ): Promise<PaginatedResponse<CommunityMember>> {
     const params: Record<string, string | number> = { ...pagination };
     if (role !== undefined) params.role = role;
-    const response = await this.request(
-      () =>
-        this._http.get<PaginatedResponse<CommunityMember>>(
-          `${this._baseUrl}/community/${principal}/members`,
-          { params, ...this.authOptions(false) },
-        ),
-      "Failed to load community members",
-    );
-    return { ...response, data: response.data.map(castMember) };
+    return this.read(async () => {
+      const response = await this._http.get<PaginatedResponse<CommunityMember>>(
+        `${this._baseUrl}/community/${principal}/members`,
+        { params, ...this.authOptions(false) },
+      );
+      return { ...response, data: response.data.map(castMember) };
+    }, "Failed to load community members");
   }
 
   /** Tokens recommended by the community, newest first. */
@@ -108,7 +103,7 @@ export class OdinCommunitiesClient {
     principal: string,
     pagination: Pagination,
   ): Promise<PaginatedResponse<CommunityRecommendedToken>> {
-    return this.request(
+    return this.read(
       () =>
         this._http.get<PaginatedResponse<CommunityRecommendedToken>>(
           `${this._baseUrl}/community/${principal}/tokens`,
@@ -257,8 +252,21 @@ export class OdinCommunitiesClient {
   }
 
   /**
-   * Every call, read or mutation, goes through here so failures surface the
-   * API's message (`toApiError`) rather than a raw `AxiosError`.
+   * Every read goes through here: any failure, including processing an
+   * unexpected response or a `role_in` filter without a key, throws
+   * `OdinApiError` (`toStrictApiError`).
+   */
+  private async read<T>(fn: () => Promise<T>, fallback: string): Promise<T> {
+    try {
+      return await fn();
+    } catch (error) {
+      throw toStrictApiError(error, fallback);
+    }
+  }
+
+  /**
+   * Every mutation goes through here so failures surface the API's message
+   * (`toApiError`) rather than a raw `AxiosError`.
    */
   private async request<T>(fn: () => Promise<T>, fallback: string): Promise<T> {
     try {
@@ -275,12 +283,15 @@ export class OdinCommunitiesClient {
  */
 export type OdinCommunitiesReader = Pick<
   OdinCommunitiesClient,
-  | "getCommunities"
-  | "getCommunity"
-  | "getMembers"
-  | "getRecommendedTokens"
-  | "getBannerImageUrl"
->;
+  "getCommunity" | "getMembers" | "getRecommendedTokens" | "getBannerImageUrl"
+> & {
+  /** Public communities. No `role_in` filter: it needs a logged-in user. */
+  getCommunities(
+    pagination: Pagination,
+    sort?: Sort<CommunitySortableFields>,
+    filters?: Partial<Omit<CommunityFilterFields, "role_in">>,
+  ): Promise<PaginatedResponse<CommunityListItem>>;
+};
 
 const BIGINT_STAT_KEYS = [
   "volume_7d",

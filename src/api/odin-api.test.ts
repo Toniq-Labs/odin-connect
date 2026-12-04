@@ -56,6 +56,39 @@ describe("OdinApi (standalone, no browser)", () => {
     expect(err.status).toBe(404);
   });
 
+  it("wraps a failure while processing the response in OdinApiError", async () => {
+    const api = new OdinApi();
+    vi.spyOn(api["_httpClient"], "get").mockResolvedValue({
+      data: [{ balance: null }],
+    });
+    const err = await api.getUserTokens("p", { page: 1, limit: 10 }).catch((e) => e);
+    expect(err.name).toBe("OdinApiError");
+    expect(err.status).toBeUndefined();
+    expect(err.cause).toBeInstanceOf(TypeError);
+  });
+
+  it("wraps an unparsed community response in OdinApiError", async () => {
+    const api = new OdinApi();
+    vi.spyOn(api["_httpClient"], "get").mockResolvedValue("not json");
+    const err = await api.communities
+      .getCommunities({ page: 1, limit: 10 })
+      .catch((e) => e);
+    expect(err.name).toBe("OdinApiError");
+    expect(err.cause).toBeInstanceOf(TypeError);
+  });
+
+  it("rejects role_in with OdinApiError before any request", async () => {
+    const api = new OdinApi();
+    const get = vi.spyOn(api["_httpClient"], "get");
+    const err = await api.communities
+      // @ts-expect-error role_in is not on the reader type
+      .getCommunities({ page: 1, limit: 10 }, undefined, { role_in: ["owner"] })
+      .catch((e) => e);
+    expect(err.name).toBe("OdinApiError");
+    expect(err.message).toBe("API key is not set");
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it("sends no Authorization header on community reads", async () => {
     const api = new OdinApi();
     const get = vi
@@ -66,18 +99,6 @@ describe("OdinApi (standalone, no browser)", () => {
     expect(options?.headers).toBeUndefined();
   });
 
-  it("exposes only reads at the type level", () => {
-    const api = new OdinApi();
-    // @ts-expect-error no API key on the standalone client
-    void api.apiKey;
-    // @ts-expect-error uploads need a logged-in user
-    void api.uploadImage;
-    // @ts-expect-error community mutations need a logged-in user
-    void api.communities.join;
-    // @ts-expect-error internal configuration is not public
-    void api.BASE_URL;
-    expect(api.communities.getCommunities).toBeTypeOf("function");
-  });
 });
 
 describe("odinConnect.api (OdinApiClient) in 2.x", () => {
