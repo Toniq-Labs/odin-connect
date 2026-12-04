@@ -14,6 +14,7 @@ import {
   NAVIGATED_BACK,
   POPUP_CLOSED,
   quiet,
+  SESSION_REVOKED,
   readRejectReason,
   watchPopupClosed,
 } from "./canister";
@@ -30,7 +31,11 @@ import {
   RedirectClient,
   toBase64Url,
 } from "./redirect";
-import { PROTOCOL_VERSION } from "../constants";
+import {
+  CONNECT_PROOF_VERSION,
+  PROTOCOL_VERSION,
+  SESSION_CHECK_INTERVAL_MS,
+} from "../constants";
 import {
   checkDelegationChain,
   checkProof,
@@ -60,6 +65,16 @@ export interface AppInitOptions {
    * `"redirect"`. See `ConnectMode`.
    */
   mode?: ConnectMode;
+  /**
+   * How often, at most, to ask odin-api whether the stored session is still
+   * alive, in ms (default `SESSION_CHECK_INTERVAL_MS`, 5 minutes). Checked on
+   * page load and when the tab becomes visible or regains focus; all tabs of
+   * the app share the timer. `0` checks every time. A logout on odin.fun is
+   * noticed at the first load or focus after this time (a tab that just stays
+   * focused is not checked again), or at once by any API call that gets a
+   * `401`. Only sessions with an API key (`requires_api`) are checked.
+   */
+  sessionCheckIntervalMs?: number;
 }
 
 /** A connect result that passed every check, before it is bound to an instance. */
@@ -109,6 +124,53 @@ const REDIRECT_RESULT_REUSE_MS = 10_000;
  */
 const disconnects = new Map<string, number>();
 
+/**
+ * Session checks in flight, per `slug:env`, so instances sharing a session
+ * (e.g. React StrictMode) ask odin-api once. Resolves `true` (alive), `false`
+ * (`401`: logged out) or `null` (offline, `5xx`: unknown, not a logout).
+ */
+const sessionChecks = new Map<
+  string,
+  { token: string; promise: Promise<boolean | null> }
+>();
+
+/**
+ * Instances to tell about tab focus / visibility, so they check the session.
+ * One `focus` and one `visibilitychange` listener for the page, added with
+ * the first instance, instead of one pair per instance that nothing removes.
+ * Each instance's handler is held weakly (it lives as long as its instance):
+ * an instance the app dropped (HMR, StrictMode's discarded instance, one
+ * created per render) can be garbage collected, and is pruned here at the
+ * next event.
+ */
+const activityInstances = new Set<WeakRef<() => void>>();
+let activityListening = false;
+
+function notifyActivity(): void {
+  if (document.visibilityState === "hidden") return;
+  for (const ref of activityInstances) {
+    const handler = ref.deref();
+    if (handler) {
+      handler();
+    } else {
+      activityInstances.delete(ref);
+    }
+  }
+}
+
+function watchActivity(handler: () => void): void {
+  activityInstances.add(new WeakRef(handler));
+  if (activityListening) return;
+  activityListening = true;
+  window.addEventListener("focus", notifyActivity);
+  document.addEventListener("visibilitychange", notifyActivity);
+}
+
+/** Test helper: how many instances the focus listener still holds. */
+export function activityInstanceCount(): number {
+  return activityInstances.size;
+}
+
 /** Test helper: forget redirect results read so far. Not exported publicly. */
 export function resetRedirectOutcomes(): void {
   redirectOutcomes.clear();
@@ -125,6 +187,28 @@ function hashCode(str: string): string {
 /** `session_pubkey` param: base64url (no padding) of the public key DER. */
 function sessionPubkeyParam(sessionKey: Ed25519KeyIdentity): string {
   return toBase64Url(new Uint8Array(sessionKey.getPublicKey().toDer()));
+}
+
+/**
+ * Client clock allowance when telling an expired key from a revoked one: a
+ * key within this time of its `exp` counts as expired.
+ */
+const EXPIRY_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * Whether a JWT's `exp` claim has passed, allowing `EXPIRY_SKEW_MS` for the
+ * client's clock. Unreadable or no `exp`: false. Only used to word a logout;
+ * odin-api's answer decides whether there is one.
+ */
+function isTokenExpired(token: string): boolean {
+  try {
+    const part = token.split(".")[1];
+    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/"));
+    const exp = (JSON.parse(json) as { exp?: unknown }).exp;
+    return typeof exp === "number" && exp * 1000 <= Date.now() + EXPIRY_SKEW_MS;
+  } catch {
+    return false;
+  }
 }
 
 function slugify(text: string): string {
@@ -218,10 +302,15 @@ export class Connect {
       this._appInfo.slug!,
       this._appInfo.env || "prod"
     );
+    // A 401 on any request sent with the API key ends the session.
+    this._api.onUnauthorized = (token) => this.endSession(token);
+    // An action rejected with `session_revoked` (popup or redirect) ends it too.
+    this._store.subscribe(this.handleSessionRevoked);
     // Restore the session and apply a redirect result now (non-blocking),
     // so `state` fills in without the app calling anything. Not on a server.
     if (typeof window !== "undefined") {
       void this.ready();
+      watchActivity(this.handleActivity);
     }
   }
 
@@ -371,6 +460,146 @@ export class Connect {
       user: user ?? this.loadStoredSession(),
       request,
     });
+    void this.checkSession();
+  }
+
+  // ---- session check ----------------------------------------------------
+
+  private get sessionCheckIntervalMs(): number {
+    const value = this._appInfo?.sessionCheckIntervalMs;
+    return typeof value === "number" && Number.isFinite(value) && value >= 0
+      ? value
+      : SESSION_CHECK_INTERVAL_MS;
+  }
+
+  /**
+   * Tab focus or visibility (via the page's one listener, `watchActivity`):
+   * check the session if it's due. A field, so `watchActivity` can hold it
+   * weakly: it lives exactly as long as this instance.
+   */
+  private handleActivity = (): void => {
+    void this.checkSession();
+  };
+
+  /**
+   * Ask odin-api whether the stored session is still alive, at most once per
+   * `sessionCheckIntervalMs` across all tabs (the time of the last answered
+   * check is in localStorage). A `401` logs the user out; being offline or a
+   * `5xx` keeps the session and leaves the timer alone, so the next load or
+   * focus tries again. On `legacy` a `404` (odin-api `/v1` has no session
+   * check yet) keeps the session but sets the time, so it is asked again
+   * only after the interval; it confirms nothing. Never rejects.
+   */
+  private async checkSession(): Promise<void> {
+    if (this.state.status !== "ready" || !this.state.user) return;
+    const token = this._api.apiKey;
+    if (!token) return;
+    const interval = this.sessionCheckIntervalMs;
+    const elapsed = Date.now() - this._storage.lastCheckedAt();
+    // a check time in the future (the clock moved back) counts as due
+    if (interval > 0 && elapsed >= 0 && elapsed < interval) {
+      return;
+    }
+    const key = this.redirectCacheKey;
+    let check = sessionChecks.get(key);
+    if (!check || check.token !== token) {
+      const promise: Promise<boolean | null> = this._api
+        .checkConnectSession(window.location.origin)
+        .then(
+          (alive) => {
+            // only for the session it checked (not after a disconnect). A
+            // `null` (no session check on this odin-api, e.g. `/v1`) also
+            // waits the interval, so it is not asked again on every focus
+            if (alive !== false && this._storage.load()?.jwt === token) {
+              this._storage.markChecked();
+            }
+            return alive;
+          },
+          () => null
+        )
+        .finally(() => {
+          if (sessionChecks.get(key)?.promise === promise) {
+            sessionChecks.delete(key);
+          }
+        });
+      check = { token, promise };
+      sessionChecks.set(key, check);
+    }
+    if ((await check.promise) === false) {
+      this.endSession(token);
+    }
+  }
+
+  /**
+   * odin-api no longer accepts `token`: log the user out, with
+   * `state.logoutReason` `"expired"` when the token's `exp` has passed (or is
+   * within `EXPIRY_SKEW_MS`, for a client clock that runs slow) and
+   * `"revoked"` otherwise. Ignored when
+   * `token` is not this instance's API key any more (a request from before a
+   * re-connect or disconnect).
+   *
+   * Unlike `disconnect()`, `state.request` is kept, so a request in flight
+   * (e.g. a `createToken` whose upload got the `401`) still settles and the
+   * app sees how it ended. The stored session is cleared only when it still
+   * holds `token`: another tab may have stored a newer session since.
+   */
+  private endSession(token: string): void {
+    if (this._api.apiKey !== token) return;
+    if (this._storage.load()?.jwt === token) {
+      this._storage.clear();
+    }
+    this._api.apiKey = null;
+    this._store.dispatch({
+      type: "logout",
+      reason: isTokenExpired(token) ? "expired" : "revoked",
+    });
+  }
+
+  /**
+   * Odin answered an action with `session_revoked`: the user is logged out
+   * on odin.fun. Log out here too (`"revoked"`), whatever the check timer
+   * says. Same path for popup results and redirect results applied by
+   * `ready()`, since both land in the store. The logout is decided here, on
+   * the dispatch that delivered the rejection, and applied after it, so
+   * every listener first sees the rejected request. A listener that starts a
+   * new request meanwhile (a retry, `connect()`) does not cancel it; only a
+   * change of session (disconnect, re-connect, a `401`) does.
+   */
+  private handleSessionRevoked = (state: OdinState): void => {
+    const { user, request } = state;
+    if (
+      !user ||
+      !request ||
+      request.action === "connect" ||
+      request.status !== "rejected" ||
+      request.error !== SESSION_REVOKED
+    ) {
+      return;
+    }
+    const apiKey = this._api.apiKey;
+    queueMicrotask(() => {
+      // still the session the action was rejected for
+      if (this.state.user !== user || this._api.apiKey !== apiKey) return;
+      this.revokeSession();
+    });
+  };
+
+  /**
+   * Log out with `"revoked"` without a refused API key: odin.fun told us.
+   * The stored session is cleared only when it is still this instance's
+   * (same principal and API key); another tab may have stored a newer one.
+   */
+  private revokeSession(): void {
+    const stored = this._storage.load();
+    if (
+      stored &&
+      stored.principal === this.state.user?.principal &&
+      stored.jwt === this._api.apiKey
+    ) {
+      this._storage.clear();
+    }
+    this._api.apiKey = null;
+    this._store.dispatch({ type: "logout", reason: "revoked" });
   }
 
   // ---- connect ----------------------------------------------------------
@@ -572,6 +801,9 @@ export class Connect {
     // and odin-api only redeems it with a signature from it. Only the public
     // key: the secret never leaves this SDK.
     url.searchParams.append("session_pubkey", sessionPubkeyParam(sessionKey));
+    // Ask for a proof carrying the odin.fun session id (`sid`). Odin signs
+    // v1 instead when the user's session has none; checkProof takes both.
+    url.searchParams.append("proof_v", CONNECT_PROOF_VERSION);
     if (requires_delegation) {
       url.searchParams.append("requires_delegation", "1");
       url.searchParams.append("targets", targets?.join(",") || "");
@@ -840,6 +1072,8 @@ export class Connect {
         delegationChain: chain ? JSON.stringify(chain.toJSON()) : null,
         jwt,
       });
+      // odin-api just issued it: no session check is due yet
+      this._storage.markChecked();
     }
   }
 
