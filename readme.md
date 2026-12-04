@@ -376,7 +376,9 @@ session and the pending redirect only hold a reference to it (`idb:<id>`).
 A script running on your page can still use the key while the page is open,
 but it can no longer copy it out of `localStorage` or `sessionStorage` and
 use it elsewhere. The key is only kept for a session with a delegation, and
-is deleted when the session ends.
+is deleted when the session ends. It is written to IndexedDB before the
+session is saved; if the browser can't store it, the session stays in memory
+for this page only and is not restored on reload.
 
 The SDK falls back to the extractable Ed25519 key of earlier versions:
 - on `env: "legacy"` (legacy.odin.fun and odin-api `/v1` accept no P-256

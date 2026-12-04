@@ -422,6 +422,62 @@ describe("non-extractable P-256 session key (SDK-6)", () => {
     expect(await keys.get(sessionId)).not.toBeNull();
   });
 
+  it("popup: the key is in IndexedDB before the session is saved", async () => {
+    const connect = await createWithKey();
+    const put = vi.spyOn(SessionKeyStore.prototype, "put");
+    const save = vi.spyOn(connect["_storage"], "save");
+    await popupConnect(connect, {
+      requires_delegation: true,
+      targets: [TARGET],
+    });
+    expect(put).toHaveBeenCalledOnce();
+    await put.mock.results[0].value;
+    expect(put.mock.invocationCallOrder[0]).toBeLessThan(
+      save.mock.invocationCallOrder[0]
+    );
+    // a reload right after connect() resolved restores the session
+    const ref = storedSession("test-248", "dev").sessionKey;
+    expect(await keys.get(idbKeyId(ref)!)).not.toBeNull();
+    const state = await create().ready();
+    expect(state.user?.getIdentity()).not.toBeNull();
+  });
+
+  it("popup: a key that can't be stored keeps the session in memory only", async () => {
+    const connect = await createWithKey();
+    vi.spyOn(SessionKeyStore.prototype, "put").mockRejectedValue(
+      new Error("DataCloneError")
+    );
+    const { user, message } = await popupConnect(connect, {
+      requires_delegation: true,
+      targets: [TARGET],
+    });
+    expect(user.getIdentity()?.getPrincipal().toText()).toBe(message.principal);
+    expect(connect.state.user).toBe(user);
+    expect(storedSession("test-248", "dev")).toBeNull();
+  });
+
+  it("popup: a rejected connect deletes the key it wrote", async () => {
+    const connect = await createWithKey();
+    const put = vi.spyOn(SessionKeyStore.prototype, "put");
+    const popup = { closed: false } as Window;
+    vi.spyOn(window, "open").mockReturnValue(popup);
+    const promise = connect.connect({
+      requires_delegation: true,
+      targets: [TARGET],
+    });
+    const id = put.mock.calls[0][0];
+    await put.mock.results[0].value;
+    expect(await keys.get(id)).not.toBeNull();
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: connect.origin,
+        source: popup,
+        data: { path: "/authorize/connect", message: "rejected" },
+      })
+    );
+    await expect(promise).rejects.toThrow("rejected");
+    await vi.waitFor(async () => expect(await keys.get(id)).toBeNull());
+  });
 
   it("reopens IndexedDB after the browser closed the connection", async () => {
     const spare = (await crypto.subtle.generateKey(

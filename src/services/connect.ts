@@ -2,7 +2,6 @@ import { OdinApiClient, Pagination, Sort } from "./api";
 import {
   DelegationChain,
   DelegationIdentity,
-  ECDSAKeyIdentity,
   Ed25519KeyIdentity,
 } from "@dfinity/identity";
 import { ConnectedUser } from "./connected-user";
@@ -780,6 +779,27 @@ export class Connect {
     if (open) {
       this._window.settings = open;
     }
+    // A P-256 key a stored session will reference goes to IndexedDB now,
+    // while the user is in the popup, so it is there before the session is
+    // saved (a reload right after connect() resolves finds it). Without it
+    // the session is not saved (only kept in memory).
+    const { id: keyId, keyPair } = sessionKey;
+    const keyWrite =
+      requires_delegation && keyId && keyPair
+        ? this._keys.put(keyId, keyPair).then(
+            () => true,
+            () => false
+          )
+        : null;
+    const keyStored: Promise<boolean> = keyWrite ?? Promise.resolve(true);
+    // the key was written but no session will use it
+    const dropKey = () => {
+      if (keyWrite && keyId) {
+        void keyWrite.then((written) => {
+          if (written) void this._keys.delete(keyId).catch(() => {});
+        });
+      }
+    };
     return quiet(
       new Promise<ConnectedUser>((resolve, reject) => {
         let opened: Window | null = null;
@@ -797,6 +817,7 @@ export class Connect {
             // also while the answer is being verified
             stopWatching();
             if (event.data.message === "rejected") {
+              dropKey();
               const reason = readRejectReason(event.data.detail);
               this._store.dispatch({
                 type: "settle",
@@ -817,17 +838,25 @@ export class Connect {
                 connectionOptions
               );
             } catch (error) {
+              dropKey();
               reject(this.settleError(requestId, "unverified", error));
               return;
             }
+            const stored = await keyStored;
             if (this._store.state.request?.id !== requestId) {
               // superseded by a newer request, or disconnect() cleared it:
               // the promise still resolves (1.6.0), but state, storage and
               // this instance's API key stay as they are
+              dropKey();
               resolve(this.detachedUser(connected));
               return;
             }
-            this.persistConnection(connected, sessionKey, connectionOptions);
+            this.persistConnection(
+              connected,
+              sessionKey,
+              connectionOptions,
+              stored
+            );
             const user = this.bindConnection(connected);
             this._store.dispatch({
               type: "settle",
@@ -840,6 +869,7 @@ export class Connect {
         };
         opened = this._window.open(url);
         if (!opened || opened.closed || typeof opened.closed === "undefined") {
+          dropKey();
           reject(
             this.settleError(
               requestId,
@@ -857,6 +887,7 @@ export class Connect {
         // answer within it is handled as usual, a later one is ignored
         stopWatching = watchPopupClosed(opened, requestId, this._store, () => {
           window.removeEventListener("message", handleMessage);
+          dropKey();
           this._store.dispatch({
             type: "settle",
             id: requestId,
@@ -1181,22 +1212,20 @@ export class Connect {
   /**
    * Replace whatever session was stored before (another user's JWT or
    * delegation must not survive a re-connect), then store this one.
+   * `keyStored`: a P-256 key is already in IndexedDB (written before the
+   * popup answered, or before the redirect left). When it is not, the session
+   * is not stored: a ref without its key would be dropped on the next load.
    */
   private persistConnection(
     { principal, chain, jwt }: VerifiedConnection,
-    { identity, ref }: HeldSessionKey,
-    { requires_api, requires_delegation }: ConnectionOptions
+    { ref }: HeldSessionKey,
+    { requires_api, requires_delegation }: ConnectionOptions,
+    keyStored = true
   ): void {
     this._storage.clear();
     this._api.apiKey = null;
     if (requires_api || requires_delegation) {
-      // the key is only needed again to rebuild the delegation identity
-      const id = chain ? idbKeyId(ref) : null;
-      if (id && identity instanceof ECDSAKeyIdentity) {
-        // already there after a redirect; a failed write drops the session
-        // on the next load (the key is missing then)
-        void this._keys.put(id, identity.getKeyPair()).catch(() => {});
-      }
+      if (chain && idbKeyId(ref) && !keyStored) return;
       this._storage.save({
         principal,
         sessionKey: chain ? ref : "",
