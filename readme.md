@@ -375,7 +375,8 @@ key** (WebCrypto, `extractable: false`) with `sessionKey: "p256"`. The
 default stays `"ed25519"`, the extractable key of 2.0 and 2.1, because the
 deprecated `restoreSession()` can only return the delegation identity
 synchronously with it. Opt in once your app reads the identity from
-`state.user` or after `await ready()`.
+`state.user` or after `await ready()`, and once Odin accepts P-256 keys in
+your environment (see [Upgrading from 2.1 to 2.2](#upgrading-from-21-to-22)).
 
 With `"p256"`, where the browser allows it, the key's `CryptoKeyPair` stays
 in IndexedDB (database `odin_connect`); the stored session and the pending
@@ -394,6 +395,10 @@ Even with `"p256"`, the SDK falls back to the Ed25519 key:
   browsers);
 - for a connect started within the first milliseconds after the page loads,
   before the P-256 key (generated in the background) is ready.
+
+There is no fallback when Odin itself refuses the key: if odin.fun or
+odin-api in your environment does not accept P-256 keys yet, a connect with
+`"p256"` ends `"unverified"`.
 
 Stored sessions restore with either setting: sessions stored by 2.0 and 2.1
 keep their Ed25519 key until they expire, and a P-256 session still restores
@@ -843,6 +848,13 @@ required. What to know:
 [The session key](#the-session-key)). There is no breaking change: without
 the option, nothing changes. Before you turn it on:
 
+- **Odin must accept P-256 keys in your environment first.** P-256 support
+  in odin.fun's authorize page and in odin-api's `POST /connect/verify`
+  ships separately from this SDK, on `dev` first (`prod` and `staging` share
+  odin-api `/v2`). Until it is live in your environment, a connect with
+  `"p256"` ends `"unverified"`; there is no fallback. Test one connect with
+  the option before you ship it. `legacy` always uses Ed25519. If your
+  backend verifies logins with `odin-auth-verify`, use 0.0.4 or later.
 - **The delegation identity after a reload arrives with `ready()`.** The
   P-256 key is read from IndexedDB, which is asynchronous. `state.user`
   (after `ready()`) has it; the deprecated `restoreSession()` called before
