@@ -32,6 +32,14 @@ const DB_NAME = "odin_connect";
 const DB_VERSION = 1;
 const STORE = "session_keys";
 
+/**
+ * How old an unreferenced key must be before `sweep()` deletes it. Far longer
+ * than any redirect: another tab's pending redirect (its ref is only in that
+ * tab's sessionStorage, invisible here) must still find its key when the user
+ * comes back from a slow sign-up.
+ */
+export const SESSION_KEY_SWEEP_AGE_MS = 24 * 60 * 60 * 1000;
+
 interface KeyRecord {
   keyPair: CryptoKeyPair;
   /** `Date.now()` when stored; old unreferenced records are swept. */
@@ -145,26 +153,35 @@ export class SessionKeyStore {
 
   /**
    * Delete this app's records older than `maxAgeMs`, except `keep`: keys of
-   * abandoned redirects and of sessions that ended in another tab. A pending
-   * redirect in another tab is younger than `maxAgeMs`, so it is left alone.
+   * abandoned connects and of sessions that ended in another tab. Use
+   * `SESSION_KEY_SWEEP_AGE_MS`, so a pending redirect in another tab is left
+   * alone. One cursor walk, deleting in its callbacks: the transaction stays
+   * active throughout (no awaits between requests, which older WebKit
+   * auto-commits across).
    */
   async sweep(keep: ReadonlySet<string>, maxAgeMs: number): Promise<void> {
     const db = await openDb();
     const tx = db.transaction(STORE, "readwrite");
-    const store = tx.objectStore(STORE);
-    const keys = (await requestResult(store.getAllKeys())) as IDBValidKey[];
+    const done = transactionDone(tx);
     const cutoff = Date.now() - maxAgeMs;
-    for (const key of keys) {
-      if (typeof key !== "string" || !key.startsWith(this._prefix)) continue;
-      if (keep.has(key.slice(this._prefix.length))) continue;
-      const record = (await requestResult(store.get(key))) as
-        | KeyRecord
-        | undefined;
-      if (!record || record.createdAt < cutoff) {
-        store.delete(key);
+    const cursorRequest = tx.objectStore(STORE).openCursor();
+    cursorRequest.onsuccess = () => {
+      const cursor = cursorRequest.result;
+      if (!cursor) return;
+      const key = cursor.key;
+      if (
+        typeof key === "string" &&
+        key.startsWith(this._prefix) &&
+        !keep.has(key.slice(this._prefix.length))
+      ) {
+        const record = cursor.value as KeyRecord | undefined;
+        if (!record || typeof record.createdAt !== "number" || record.createdAt < cutoff) {
+          cursor.delete();
+        }
       }
-    }
-    await transactionDone(tx);
+      cursor.continue();
+    };
+    await done;
   }
 }
 

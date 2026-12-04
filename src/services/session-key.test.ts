@@ -7,6 +7,7 @@ import { PENDING_REDIRECT_MAX_AGE_MS, REDIRECT_RESULT_KEY } from "./redirect";
 import {
   idbKeyId,
   resetSessionKeyDb,
+  SESSION_KEY_SWEEP_AGE_MS,
   SessionKeyStore,
 } from "./session-key";
 import {
@@ -327,6 +328,29 @@ describe("non-extractable P-256 session key (SDK-6)", () => {
       await vi.waitFor(async () => expect(await keys.get(id)).toBeNull());
     });
 
+
+    it("another tab's sweep leaves a slow redirect's key alone", async () => {
+      const connect = await createWithKey({ mode: "redirect" });
+      const url = await startRedirect(connect, {
+        requires_delegation: true,
+        targets: [TARGET],
+      });
+      const id = /"sessionKey":"idb:([0-9a-f]{32})"/.exec(
+        Object.values({ ...sessionStorage }).join("")
+      )![1];
+      const later = vi
+        .spyOn(Date, "now")
+        .mockReturnValue(Date.now() + PENDING_REDIRECT_MAX_AGE_MS + 60_000);
+      // another tab of the app loads and sweeps (it can't see this tab's
+      // pending redirect, which is in this tab's sessionStorage)
+      await connect["sweepSessionKeys"]();
+      later.mockRestore();
+      expect(await keys.get(id)).not.toBeNull();
+      returnWith(url, await odinConnectMessage(url));
+      const state = await create({ mode: "redirect" }).ready();
+      expect(state.request?.status).toBe("success");
+    });
+
     it("unverified when the key is gone on return", async () => {
       const connect = await createWithKey({ mode: "redirect" });
       const url = await startRedirect(connect, {
@@ -361,9 +385,9 @@ describe("non-extractable P-256 session key (SDK-6)", () => {
     )) as CryptoKeyPair;
     const now = Date.now();
     await keys.put("old", spare);
-    vi.spyOn(Date, "now").mockReturnValue(now + PENDING_REDIRECT_MAX_AGE_MS + 1);
+    vi.spyOn(Date, "now").mockReturnValue(now + SESSION_KEY_SWEEP_AGE_MS + 1);
     await keys.put("recent", spare);
-    await keys.sweep(new Set([sessionId]), PENDING_REDIRECT_MAX_AGE_MS);
+    await keys.sweep(new Set([sessionId]), SESSION_KEY_SWEEP_AGE_MS);
     expect(await keys.get("old")).toBeNull();
     expect(await keys.get("recent")).not.toBeNull();
     expect(await keys.get(sessionId)).not.toBeNull();

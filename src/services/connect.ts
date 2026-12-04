@@ -28,13 +28,13 @@ import {
   loadSessionKey,
   SessionKey,
   SessionKeyStore,
+  SESSION_KEY_SWEEP_AGE_MS,
 } from "./session-key";
 import { isDelegationValid } from "../utils/session";
 import { OdinLang } from "../models/lang";
 import { DEFAULT_LANG, normalizeOdinLang } from "../utils/lang";
 import {
   ConnectMode,
-  PENDING_REDIRECT_MAX_AGE_MS,
   createRequestId,
   PendingRedirectStorage,
   readFragmentValue,
@@ -527,10 +527,7 @@ export class Connect {
     const ref = this._storage.load()?.sessionKey;
     const id = ref ? idbKeyId(ref) : null;
     try {
-      await this._keys.sweep(
-        new Set(id ? [id] : []),
-        PENDING_REDIRECT_MAX_AGE_MS
-      );
+      await this._keys.sweep(new Set(id ? [id] : []), SESSION_KEY_SWEEP_AGE_MS);
     } catch {
       // IndexedDB unavailable: nothing to sweep
     }
