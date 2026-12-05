@@ -159,6 +159,6 @@ describe("getWsToken", () => {
   it("rejects a response without a usable expiry", async () => {
     const api = new OdinApi();
     vi.spyOn(api["_httpClient"], "post").mockResolvedValue({ ...response, expires_at: "soon" });
-    await expect(api.getWsToken(["x"])).rejects.toBeInstanceOf(Error);
+    await expect(api.getWsToken(["x"])).rejects.toBeInstanceOf(OdinApiError);
   });
 });

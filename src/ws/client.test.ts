@@ -405,6 +405,83 @@ describe("OdinWs tokens", () => {
   });
 });
 
+describe("OdinWs review fixes", () => {
+  it("connects with a fresh token when the device clock runs ahead of the server's", async () => {
+    // Server expiry 10 s ahead of local time: already inside the renewal lead.
+    const getToken = vi.fn(async (c: readonly string[]) => token([...c], { ttlMs: 10_000 }));
+    const ws = new OdinWs({ WebSocket: FakeSocket, getToken });
+    ws.subscribe(TRADES, vi.fn());
+    await vi.advanceTimersByTimeAsync(250);
+    expect(getToken).toHaveBeenCalledTimes(1);
+    expect(FakeSocket.all).toHaveLength(1);
+    ws.close();
+  });
+
+  it("delivers a message with seq 0, also after a reconnect", async () => {
+    const ws = new OdinWs({ WebSocket: FakeSocket, getToken: grantAll() });
+    const { socket, handler } = await openWith(ws);
+    const frame = { type: "message", channel: TRADES, seq: 0, data: { kind: "created", trade: { id: "1" }, token: null } };
+    socket.receive(frame);
+    expect(handler).toHaveBeenCalledTimes(1);
+    socket.receive(frame);
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    socket.drop();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const next = latest();
+    expect(next).not.toBe(socket);
+    next.open();
+    next.receive({ type: "auth_ack", data: { exp: 0 } });
+    next.receive(frame);
+    expect(handler).toHaveBeenCalledTimes(2);
+    ws.close();
+  });
+
+  it("keeps the socket when an auth error frame degrades the client", async () => {
+    const ws = new OdinWs({ WebSocket: FakeSocket, getToken: grantAll() });
+    const { socket, handler } = await openWith(ws);
+    for (let i = 0; i < 2; i++) {
+      socket.receive({ type: "auth_error", code: "invalid_token" });
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    socket.receive({ type: "error", code: "unauthorized_auth" });
+    expect(ws.state).toBe("degraded");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(socket.closed).toBe(false);
+    expect(FakeSocket.all).toHaveLength(1);
+    socket.receive({ type: "message", channel: TRADES, seq: 1, data: { kind: "created", trade: { id: "1" }, token: null } });
+    expect(handler).toHaveBeenCalledTimes(1);
+    ws.close();
+  });
+
+  it("doesn't report an earlier denial after close()", async () => {
+    const PRIV = odinChannels.userBalances("someone");
+    const getToken = vi.fn(async () => token([TRADES]));
+    const ws = new OdinWs({ WebSocket: FakeSocket, getToken });
+    ws.subscribe(PRIV, vi.fn());
+    await openWith(ws);
+    const late = vi.fn();
+    ws.subscribe(PRIV, vi.fn(), { onDenied: late });
+    ws.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(late).not.toHaveBeenCalled();
+  });
+
+  it("drops a balance message without a usable balance", async () => {
+    const BAL = odinChannels.userBalances("p");
+    const ws = new OdinWs({ WebSocket: FakeSocket, getToken: grantAll() });
+    const balances = vi.fn();
+    const { socket } = await openWith(ws, BAL, balances);
+    socket.receive({ type: "message", channel: BAL, seq: 1, data: { kind: "balance", token: "X", tokenid: "X" } });
+    socket.receive({ type: "message", channel: BAL, seq: 2, data: { kind: "balance", token: "X", tokenid: "X", balance: "1.5" } });
+    socket.receive({ type: "message", channel: BAL, seq: 3, data: { kind: "balance", tokenid: "X", balance: "1" } });
+    expect(balances).not.toHaveBeenCalled();
+    socket.receive({ type: "message", channel: BAL, seq: 4, data: { kind: "balance", token: "X", tokenid: "X", balance: "1" } });
+    expect(balances).toHaveBeenCalledTimes(1);
+    ws.close();
+  });
+});
+
 describe("OdinWs.setUser", () => {
   it("logging in swaps the token on the open connection", async () => {
     const anon = grantAll("anon");

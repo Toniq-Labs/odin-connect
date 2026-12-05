@@ -109,7 +109,9 @@ export interface OdinWsSubscribeOptions {
   /**
    * Called when the channel is refused. It is not retried until the user
    * changes (`setUser`) or it is subscribed again after every handler for it
-   * unsubscribed.
+   * unsubscribed. A `TOO_MANY_CHANNELS` refusal is not retried on a user
+   * change either, nor when other channels free up: unsubscribe every
+   * handler for it and subscribe again.
    */
   onDenied?: (denial: OdinWsDenial) => void;
 }
@@ -180,6 +182,8 @@ export class OdinWs {
   private _subscribeAckTimer: Timer | null = null;
 
   private _token: WsToken | null = null;
+  /** Local time the current token arrived (its expiry is server time). */
+  private _tokenReceivedAt = 0;
   /** Bumped whenever an in-flight token request must be ignored. */
   private _tokenGeneration = 0;
   private _tokenInFlight = false;
@@ -280,12 +284,19 @@ export class OdinWs {
       entry.subs.add(sub);
       if (entry.status === "denied" && entry.denial) {
         const denial = entry.denial;
+        const current = entry;
         queueMicrotask(() => {
-          if (entry?.subs.has(sub)) safeCall(sub.onDenied, denial);
+          if (
+            this._state !== "closed" &&
+            this._entries.get(channel) === current &&
+            current.subs.has(sub)
+          ) {
+            safeCall(sub.onDenied, denial);
+          }
         });
       }
     } else {
-      entry = { subs: new Set([sub]), status: "pending", lastSeq: 0 };
+      entry = { subs: new Set([sub]), status: "pending", lastSeq: -1 };
       this._entries.set(channel, entry);
       if (this._state === "degraded") {
         this._authRejections = 0;
@@ -467,6 +478,7 @@ export class OdinWs {
       });
     }
     this._token = token;
+    this._tokenReceivedAt = Date.now();
     this.scheduleRenewal(token);
 
     if (this._socket && this._opened) {
@@ -505,9 +517,14 @@ export class OdinWs {
   }
 
   private tokenUsable(): boolean {
+    if (this._token === null) return false;
+    const now = Date.now();
+    // A token that just arrived is good even when the device clock runs ahead
+    // of the server's and its expiry already looks past: re-checking it
+    // against the local clock would fetch tokens in a loop.
     return (
-      this._token !== null &&
-      this._token.expiresAt.getTime() - Date.now() > TOKEN_RENEWAL_LEAD_MS / 2
+      now - this._tokenReceivedAt < TOKEN_RENEWAL_LEAD_MS / 2 ||
+      this._token.expiresAt.getTime() - now > TOKEN_RENEWAL_LEAD_MS / 2
     );
   }
 
@@ -649,7 +666,7 @@ export class OdinWs {
     this.clearTimer("_subscribeAckTimer");
     this._subscribeBatches = [];
     for (const entry of this._entries.values()) {
-      entry.lastSeq = 0;
+      entry.lastSeq = -1;
       if (entry.status === "active" || entry.status === "subscribing") {
         entry.status = "pending";
       }
@@ -701,6 +718,8 @@ export class OdinWs {
       case "error":
         if (frame.code.includes("auth")) {
           this.onAuthRefused(frame.code);
+          // Degraded keeps the channels it already has streaming.
+          if (this._state === "degraded") break;
           this.dropSocket();
           this.scheduleReconnect();
         }

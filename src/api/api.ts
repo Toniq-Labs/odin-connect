@@ -15,7 +15,7 @@ import { BASE_URL_ENV, IMAGE_CDN_ENV } from "../core/constants";
 import { Environment } from "../core/models/environment";
 import { WsToken, WsTokenDenial } from "../core/models/ws";
 import { OdinCommunitiesClient, OdinCommunitiesReader } from "./communities";
-import { toApiError } from "./api-error";
+import { OdinApiError, toApiError } from "./api-error";
 
 export type Pagination = {
   page: number;
@@ -335,7 +335,7 @@ type WsTokenResponse = {
 function toWsToken(response: WsTokenResponse): WsToken {
   const expiresAt = new Date(response.expires_at);
   if (typeof response.token !== "string" || Number.isNaN(expiresAt.getTime())) {
-    throw new Error("Malformed websocket token response");
+    throw new OdinApiError("Malformed websocket token response");
   }
   return {
     token: response.token,

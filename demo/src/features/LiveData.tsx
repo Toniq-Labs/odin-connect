@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   OdinWs,
   odinChannels,
@@ -32,7 +32,6 @@ type Subscription = {
   channel: string;
   received: number;
   denial: OdinWsDenial | null;
-  unsubscribe: () => void;
 };
 
 type LogEntry = { id: number; message: OdinWsMessage };
@@ -56,6 +55,9 @@ export function LiveData() {
   const [subs, setSubs] = useState<Subscription[]>([]);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // Unsubscribe functions by channel. A ref, not `subs`, so two quick clicks
+  // can't subscribe the same channel twice from a stale render.
+  const active = useRef(new Map<string, () => void>());
 
   useEffect(() => {
     const instance = new OdinWs({ env: "dev" });
@@ -64,6 +66,7 @@ export function LiveData() {
     return () => {
       offState();
       instance.close();
+      active.current.clear();
       setSubs([]);
     };
   }, []);
@@ -108,7 +111,7 @@ export function LiveData() {
       setError(e instanceof Error ? e.message : String(e));
       return;
     }
-    if (subs.some((s) => s.channel === channel)) return;
+    if (active.current.has(channel)) return;
 
     const unsubscribe = ws.subscribe(
       channel,
@@ -129,11 +132,13 @@ export function LiveData() {
           ),
       }
     );
-    setSubs((list) => [...list, { channel, received: 0, denial: null, unsubscribe }]);
+    active.current.set(channel, unsubscribe);
+    setSubs((list) => [...list, { channel, received: 0, denial: null }]);
   };
 
   const handleUnsubscribe = (channel: string) => {
-    subs.find((s) => s.channel === channel)?.unsubscribe();
+    active.current.get(channel)?.();
+    active.current.delete(channel);
     setSubs((list) => list.filter((s) => s.channel !== channel));
   };
 

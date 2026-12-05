@@ -350,11 +350,14 @@ function liftPayload(family: Family, data: RawMessageData): unknown {
       }
       return comment;
     }
-    case "balance":
-      return castBigInts(
+    case "balance": {
+      if (typeof data.token !== "string" || typeof data.tokenid !== "string") return null;
+      const lifted = castBigInts(
         { token: data.token, tokenid: data.tokenid, balance: data.balance },
         ["balance"]
       );
+      return typeof lifted.balance === "bigint" ? lifted : null;
+    }
     case "btc-price":
       return isObject(data.price) ? castNumbers(data.price, ["amount"]) : null;
     case "other": {

@@ -1343,7 +1343,9 @@ ws.subscribe(odinChannels.userBalances(principal), onBalance, {
 ```
 
 A refused channel isn't retried until the user changes or you subscribe to
-it again after unsubscribing every handler.
+it again after unsubscribing every handler. A `TOO_MANY_CHANNELS` refusal
+isn't retried on a user change either, nor when other channels are
+unsubscribed: unsubscribe every handler for it and subscribe again.
 
 ### Connection state
 
