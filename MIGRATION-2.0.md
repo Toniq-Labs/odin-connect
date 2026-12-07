@@ -344,6 +344,9 @@ results from Step 7 (and what could not be tested, e.g. no wallet device).
 | `OdinLogoutReason` | `"revoked"` \| `"expired"`: why the SDK logged the user out (`state.logoutReason`). |
 | `OdinConnectVerificationError` | Popup connect rejection when verification fails. |
 | `isInAppBrowser()` | The detection `"auto"` uses. |
+| `OdinApiError` | Thrown by failed odin-api calls: `name: "OdinApiError"`, the API's `message`, `status` when a response came back, `cause`. On `odin.api`, plain reads still throw the axios error until 3.0. |
+| `odin.api.apiKey` / `onUnauthorized` / `verifyConnect()` / `checkConnectSession()` / `BASE_URL` / `ENV` | Deprecated (internal to `OdinConnect`), removed from the public type in 3.0. Use `state.user` and `ConnectedUser`; `env` instead of `ENV`. |
+| `new OdinApi({ env? })` from `odin-connect/api` | Read-only client for reads without login or `OdinConnect` (server, SSR, scripts). Same reads as `odin.api`, read-only `communities`, no API key; always throws `OdinApiError`. |
 
 ## Upgrading from 2.0 to 2.1
 
@@ -411,3 +414,38 @@ and Odin accepts P-256 keys in the app's environment (step 5):
    `"unverified"`), reload, and make one canister call with the identity
    from `state.user`. Sessions stored by
    2.1 must still restore after the upgrade.
+
+## `odin-connect/api` and the `odinConnect.api` deprecations (2.x)
+
+The release that adds `odin-connect/api` changes nothing an app must react
+to. Do these checks:
+
+1. Search for uses of the members now marked `@deprecated` on
+   `odinConnect.api` (they keep working in 2.x and leave the public type in
+   3.0):
+   `grep -rn -E "\.api\.(apiKey|onUnauthorized|verifyConnect|checkConnectSession|BASE_URL|ENV)\b" --exclude-dir=node_modules .`
+   - `apiKey`: don't read, copy or set the user's API key. Render from
+     `state.user` and make user-scoped calls through `ConnectedUser`
+     (`state.user.getBalances()`, …). Report any place that sends the key to
+     the app's own backend: that needs a design decision from the owner.
+   - `ENV`: use `env`. `BASE_URL`: build URLs from the `env` the app passed
+     to `OdinConnect`, or ask the owner.
+   - `onUnauthorized`, `verifyConnect()`, `checkConnectSession()`: remove the
+     call; `OdinConnect` does this itself. Read `state.logoutReason` to learn
+     why a user was logged out.
+2. Errors: failed requests from uploads, community calls and the connect
+   calls now throw `OdinApiError` (`name: "OdinApiError"`, same `message` as
+   before, plus `status`). Code that compared `error.name === "Error"` for a
+   failed request must accept `"OdinApiError"` too. Checks made before a
+   request is sent still throw a plain `Error` (`name: "Error"`): upload
+   validation (`uploadImage`, `updateTokenImage`) and "API key is not set" on
+   uploads, `checkConnectSession()` and community mutations. Keep handling
+   both names around those calls. Code that reads `error.message` needs no
+   change.
+   Plain reads (`getToken`, `getTokens`, …) on `odinConnect.api` still throw
+   the axios error in 2.x; in 3.0 they throw `OdinApiError` too, so prefer
+   `error.status` over `error.response?.status` in new code.
+3. Optional: code that only reads data and never signs a user in (a server
+   route, SSR, a script) can use `new OdinApi({ env })` from
+   `odin-connect/api` instead of constructing `OdinConnect`. Its TypeScript
+   types need `"moduleResolution": "bundler"`, `"node16"` or `"nodenext"`.

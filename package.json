@@ -12,8 +12,15 @@
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
       }
+    },
+    "./api": {
+      "import": {
+        "types": "./dist/api/index.d.ts",
+        "default": "./dist/api/index.js"
+      }
     }
   },
+  "sideEffects": false,
   "files": [
     "dist",
     "MIGRATION-2.0.md"

@@ -19,12 +19,15 @@ A TypeScript SDK for integrating with the [Odin](https://odin.fun) decentralized
 - [Migrating to 2.0.0](#migrating-to-200)
   - [Upgrading from 2.0 to 2.1](#upgrading-from-20-to-21)
   - [Upgrading from 2.1 to 2.2](#upgrading-from-21-to-22)
+  - [`odinConnect.api` deprecations](#odinconnectapi-deprecations)
 - [Connected User Operations](#connected-user-operations)
   - [Fetching User Data](#fetching-user-data)
   - [Trading](#trading)
   - [Liquidity](#liquidity)
   - [Token Creation](#token-creation)
 - [Public API](#public-api)
+  - [Reading data without login (`odin-connect/api`)](#reading-data-without-login-odin-connectapi)
+  - [Errors](#errors)
   - [Tokens](#tokens)
   - [Users](#users)
   - [Communities](#communities)
@@ -874,6 +877,18 @@ the option, nothing changes. Before you turn it on:
 - Clearing only IndexedDB, or only `localStorage`, ends a session with a
   delegation; the user connects again.
 
+### `odinConnect.api` deprecations
+
+The release that adds [`odin-connect/api`](#reading-data-without-login-odin-connectapi)
+has no breaking change. It marks `apiKey`, `onUnauthorized`,
+`verifyConnect()`, `checkConnectSession()`, `BASE_URL` and `ENV` on
+`odinConnect.api` as deprecated (removed from the public type in 3.0), and
+failed requests from uploads, community calls and the connect calls now
+throw [`OdinApiError`](#errors) (same message, plus `status`). Checks made
+before a request is sent (upload validation, "API key is not set") still
+throw a plain `Error`. See
+`MIGRATION-2.0.md` for the checklist.
+
 ## Connected User Operations
 
 Once connected, `odinConnect.user` (`state.user`) is a `ConnectedUser` with the following capabilities:
@@ -1027,6 +1042,75 @@ await user.createToken({
 
 The API client is available at `odinConnect.api` and does **not** require authentication for read operations.
 
+### Reading data without login (`odin-connect/api`)
+
+To read Odin data without signing anyone in (on a server, in SSR, in a script
+or bot, or in a page that only shows data), import `OdinApi` from
+`odin-connect/api`. It has the same read methods as `odinConnect.api` (see
+[Tokens](#tokens), [Users](#users) and the community reads under
+[Communities](#communities)), needs no `window` or storage, and doesn't load
+the auth and trading code or `@dfinity/*`.
+
+```typescript
+import { OdinApi } from "odin-connect/api";
+
+const api = new OdinApi({ env: "prod" }); // env defaults to "prod"
+
+const token = await api.getToken("2jjj");
+const top = await api.getTokens({ page: 1, limit: 10 });
+const community = await api.communities.getCommunity(principal);
+```
+
+- `OdinApi` never holds a user's API key, so there is no `apiKey` option.
+  Calls that need a logged-in user (uploads, joining or leaving a
+  community, member management) are only on `odinConnect.api` and
+  `ConnectedUser`.
+- Every failed call throws an [`OdinApiError`](#errors).
+- TypeScript resolves the `odin-connect/api` types with
+  `"moduleResolution": "bundler"`, `"node16"` or `"nodenext"`; the older
+  `"node"` setting ignores the package's `exports` map.
+
+### Errors
+
+A failed odin-api call throws an `OdinApiError`:
+
+| Field | Value |
+| --- | --- |
+| `name` | `"OdinApiError"` |
+| `message` | The API's own message when it sent one (validation messages joined with `"; "`) |
+| `status` | The HTTP status, when a response came back (absent for network errors) |
+| `cause` | The original error |
+
+```typescript
+try {
+  await api.getToken("nope");
+} catch (error) {
+  if (error instanceof Error && error.name === "OdinApiError") {
+    console.log(error.status, error.message);
+  }
+}
+```
+
+Check `name` rather than `instanceof OdinApiError`: `instanceof` fails when an
+app ends up with two copies of the SDK.
+
+`OdinApi` throws `OdinApiError` from every method, including when a
+response cannot be processed (`cause` holds the original error). On
+`odinConnect.api`, failed requests from uploads, community calls and the
+connect calls throw it too; checks made before a request is sent (upload
+validation, "API key is not set" on uploads and mutations) still throw a
+plain `Error`. The plain
+reads (`getToken`, `getTokens`, `getUser`, …) still throw the axios error in
+2.x so existing `err.response.status` checks keep working. From 3.0 they
+throw `OdinApiError` as well.
+
+**Deprecated on `odinConnect.api`** (still working in 2.x, removed from the
+public type in 3.0): `apiKey` (getter and setter), `onUnauthorized`,
+`verifyConnect()`, `checkConnectSession()`, `BASE_URL` and `ENV`. They are
+internal to `OdinConnect`. In particular, don't read, copy or set `apiKey`:
+render from `state.user` and make user-scoped calls through
+`ConnectedUser`. Use `env` instead of `ENV`.
+
 ### Tokens
 
 ```typescript
@@ -1155,7 +1239,7 @@ const banner = odinConnect.api.communities.getBannerImageUrl(principal);
 | Filter | Type | Description |
 |--------|------|-------------|
 | `search` | `string` | Match username, bio or principal (max 128 chars) |
-| `role_in` | `OdinCommunityRole[]` | Only communities where the connected user holds one of these roles. Requires an API key (rejects with `"API key is not set"` otherwise); an empty array means no role filter. |
+| `role_in` | `OdinCommunityRole[]` | Only communities where the connected user holds one of these roles. Requires an API key (rejects with an `OdinApiError` `"API key is not set"` otherwise; not available on `OdinApi`); an empty array means no role filter. |
 
 #### Member actions
 
@@ -1260,9 +1344,18 @@ import type {
   OdinActionDetail,
   OdinRejectReason,
   OdinLogoutReason,
+  OdinApi,
+  OdinApiClient,
+  OdinApiOptions,
+  OdinCommunitiesReader,
   SessionData,
 } from "odin-connect";
 ```
+
+`OdinApiError` is a class (a value export) from both `odin-connect` and
+`odin-connect/api`. `odin-connect/api` also exports the model types (`OdinToken`, `OdinUser`,
+`OdinCommunity`, …) and `OdinPagination`, `OdinSort`,
+`OdinPaginatedResponse`, so a read-only app needs only that entry.
 
 ## Demo
 

@@ -250,12 +250,13 @@ describe("OdinCommunitiesClient", () => {
       ).rejects.toThrow("role_in requires authentication");
     });
 
-    it("rejects with a plain Error, not an AxiosError", async () => {
+    it("rejects with an OdinApiError, not an AxiosError", async () => {
       vi.spyOn(http, "get").mockRejectedValue(new AxiosError("boom"));
       const rejection = await api.communities.getCommunity(P).catch((e) => e);
       expect(rejection).toBeInstanceOf(Error);
-      expect(rejection.name).toBe("Error");
+      expect(rejection.name).toBe("OdinApiError");
       expect(rejection.message).toBe("boom");
+      expect(rejection.status).toBeUndefined();
     });
   });
 
