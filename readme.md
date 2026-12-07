@@ -635,8 +635,12 @@ Every authorize URL carries the SDK version as `sdk_v` (for example
   If a later answer adds a minimum supported version, the SDK logs once
   more, naming it.
 - **Below the minimum supported version:** Odin shows its users a "no longer
-  supported" screen instead of the approve screen, and the request settles
-  as `"rejected"` with `request.error === "sdk_unsupported"`.
+  supported" screen instead of the approve screen. If the user taps "Back
+  to app" there, the request settles as `"rejected"` with
+  `request.error === "sdk_unsupported"`. If they close the popup instead,
+  `error` is `"popup_closed"` (popup mode); if they press Back, it is
+  `"navigated_back"` (redirect mode). Don't rely on `sdk_unsupported` alone
+  to detect an outdated SDK.
 
 Either way, upgrade with `npm install odin-connect@latest`. Nothing in your
 code needs to handle the warning.
