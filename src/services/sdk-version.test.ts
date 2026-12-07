@@ -57,6 +57,22 @@ describe("warnIfSdkOutdated", () => {
     expect(warn.mock.calls[0][0]).toContain("below 2.0.1");
   });
 
+  it("warns again when a later notice adds min_supported", () => {
+    warnIfSdkOutdated({ latest: "3.0.0" });
+    warnIfSdkOutdated({ latest: "3.0.0", min_supported: "2.5.0" });
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[0][0]).not.toContain("no longer supported");
+    expect(warn.mock.calls[1][0]).toContain(
+      "Versions below 2.5.0 are no longer supported"
+    );
+  });
+
+  it("logs a min_supported notice only once", () => {
+    warnIfSdkOutdated({ latest: "3.0.0", min_supported: "2.5.0" });
+    warnIfSdkOutdated({ latest: "3.0.0", min_supported: "2.5.0" });
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
   it("stays silent without a notice", () => {
     warnIfSdkOutdated(undefined);
     warnIfSdkOutdated({ latest: "nope" });

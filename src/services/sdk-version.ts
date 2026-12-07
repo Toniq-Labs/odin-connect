@@ -33,17 +33,22 @@ export function readSdkOutdated(value: unknown): SdkOutdatedNotice | undefined {
     : { latest };
 }
 
-// once per page: every popup answer may carry the same notice
-let warned = false;
+// once per page per level: every popup answer may carry the same notice, but
+// a later one that adds `min_supported` is stronger and is logged too
+// (0 none, 1 outdated, 2 below the supported minimum)
+let warnedLevel = 0;
 
 /**
  * Warn the app developer (console only, never the end user) when Odin says
- * this SDK is outdated. Logs at most once per page load.
+ * this SDK is outdated. Logs at most once per page load, plus once more if a
+ * later notice adds `min_supported`.
  */
 export function warnIfSdkOutdated(value: unknown): void {
   const notice = readSdkOutdated(value);
-  if (!notice || warned) return;
-  warned = true;
+  if (!notice) return;
+  const level = notice.min_supported ? 2 : 1;
+  if (level <= warnedLevel) return;
+  warnedLevel = level;
   const unsupported = notice.min_supported
     ? ` Versions below ${notice.min_supported} are no longer supported by Odin.`
     : "";
@@ -54,5 +59,5 @@ export function warnIfSdkOutdated(value: unknown): void {
 
 /** Test-only: allow the warning again. */
 export function resetSdkOutdatedWarning(): void {
-  warned = false;
+  warnedLevel = 0;
 }
