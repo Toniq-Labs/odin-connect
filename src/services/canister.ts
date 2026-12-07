@@ -375,10 +375,14 @@ export class OdinCanisterClient {
     }
     return quiet(
       new Promise<boolean>((resolve, reject) => {
+        let opened: Window | null = null;
         let stopWatching = () => {};
         const handleMessage = (event: MessageEvent) => {
           if (
             event.origin === this.origin &&
+            // only this action's popup: another action's popup (or any other
+            // Odin window) posting the same path is not this request's answer
+            event.source === opened &&
             event.data?.path === "/" + odinPath
           ) {
             window.removeEventListener("message", handleMessage);
@@ -401,7 +405,7 @@ export class OdinCanisterClient {
             }
           }
         };
-        const opened = this._window.open(url);
+        opened = this._window.open(url);
         if (!opened || opened.closed || typeof opened.closed === "undefined") {
           reject(
             this.fail(
