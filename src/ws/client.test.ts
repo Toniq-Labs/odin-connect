@@ -482,6 +482,114 @@ describe("OdinWs review fixes", () => {
   });
 });
 
+describe("OdinWs PR #50 review fixes", () => {
+  const msg = (channel: string, seq: number) => ({
+    type: "message",
+    channel,
+    seq,
+    data: { kind: "created", trade: { id: String(seq) }, token: null },
+  });
+
+  it("leaves degraded and reconnects when the connection drops", async () => {
+    const getToken = grantAll();
+    const ws = new OdinWs({ WebSocket: FakeSocket, getToken });
+    const { socket } = await openWith(ws);
+    for (let i = 0; i < 2; i++) {
+      socket.receive({ type: "auth_error", code: "invalid_token" });
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    socket.receive({ type: "error", code: "unauthorized_auth" });
+    expect(ws.state).toBe("degraded");
+    expect(getToken).toHaveBeenCalledTimes(3);
+
+    socket.drop();
+    expect(ws.state).toBe("reconnecting");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(getToken).toHaveBeenCalledTimes(4);
+    const next = latest();
+    expect(next).not.toBe(socket);
+    next.open();
+    next.receive({ type: "auth_ack" });
+    expect(ws.state).toBe("open");
+    ws.close();
+  });
+
+  it("times out each subscribe batch on its own deadline", async () => {
+    const ws = new OdinWs({ WebSocket: FakeSocket, getToken: grantAll() });
+    const { socket } = await openWith(ws); // batch [TRADES], ack lost
+    await vi.advanceTimersByTimeAsync(4_000);
+    const onDenied = vi.fn();
+    ws.subscribe(BTC, vi.fn(), { onDenied });
+    await vi.advanceTimersByTimeAsync(250);
+    socket.receive({ type: "auth_ack" });
+    expect(socket.last("subscribe")).toEqual({ type: "subscribe", data: { channels: [BTC] } });
+    // The first batch times out; the second, sent ~4 s later, still waits.
+    await vi.advanceTimersByTimeAsync(1_000);
+    socket.receive({ type: "subscription_ack", subscribed: [] });
+    expect(onDenied).toHaveBeenCalledWith(expect.objectContaining({ channel: BTC, code: "REJECTED" }));
+    ws.close();
+  });
+
+  it("doesn't charge an empty ack to the wrong batch while several wait", async () => {
+    const ws = new OdinWs({ WebSocket: FakeSocket, getToken: grantAll() });
+    const onDeniedTrades = vi.fn();
+    const trades = vi.fn();
+    ws.subscribe(TRADES, trades, { onDenied: onDeniedTrades });
+    const { socket } = await openWith(ws, BTC); // batch [TRADES, BTC], ack lost
+    const ETH = odinChannels.tokenTrades("eth");
+    ws.subscribe(ETH, vi.fn());
+    await vi.advanceTimersByTimeAsync(250);
+    socket.receive({ type: "auth_ack" }); // batch [ETH]
+    socket.receive({ type: "subscription_ack", subscribed: [] });
+    expect(onDeniedTrades).not.toHaveBeenCalled();
+    socket.receive(msg(TRADES, 1));
+    expect(trades).toHaveBeenCalledTimes(1);
+    ws.close();
+  });
+
+  it("renews on time when the device clock runs behind the server's", async () => {
+    // Clock 6 minutes behind: a 5-minute token looks like it lives 11.
+    const getToken = vi.fn(async (c: readonly string[]) => token([...c], { ttlMs: 11 * 60_000 }));
+    const ws = new OdinWs({ WebSocket: FakeSocket, getToken });
+    await openWith(ws);
+    expect(getToken).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5 * 60_000 - 30_000);
+    expect(getToken).toHaveBeenCalledTimes(2);
+    ws.close();
+  });
+
+  it("a login never pushes a streaming channel out of the 32", async () => {
+    const BAL = odinChannels.userBalances("p");
+    const anon = vi.fn(async (c: readonly string[]) =>
+      token(c.filter((x) => x !== BAL), {
+        denied: c.includes(BAL) ? [{ channel: BAL, code: "UNAUTHORIZED", message: "Log in" }] : [],
+      })
+    );
+    const ws = new OdinWs({ WebSocket: FakeSocket, getToken: anon });
+    const onDeniedBal = vi.fn();
+    ws.subscribe(BAL, vi.fn(), { onDenied: onDeniedBal });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(onDeniedBal).toHaveBeenCalledWith(expect.objectContaining({ code: "UNAUTHORIZED" }));
+
+    const channels = Array.from({ length: 32 }, (_, i) => odinChannels.tokenTrades(`t${i}`));
+    const handlers = channels.map(() => ({ handler: vi.fn(), onDenied: vi.fn() }));
+    channels.forEach((c, i) => ws.subscribe(c, handlers[i].handler, { onDenied: handlers[i].onDenied }));
+    await vi.advanceTimersByTimeAsync(250);
+    const socket = latest();
+    socket.open();
+    socket.receive({ type: "auth_ack" });
+    socket.receive({ type: "subscription_ack", subscribed: channels });
+
+    ws.setUser({ getWsToken: grantAll("user") });
+    await vi.advanceTimersByTimeAsync(0);
+    for (const h of handlers) expect(h.onDenied).not.toHaveBeenCalled();
+    expect(onDeniedBal).toHaveBeenLastCalledWith(expect.objectContaining({ code: "TOO_MANY_CHANNELS" }));
+    socket.receive(msg(channels[31], 1));
+    expect(handlers[31].handler).toHaveBeenCalledTimes(1);
+    ws.close();
+  });
+});
+
 describe("OdinWs.setUser", () => {
   it("logging in swaps the token on the open connection", async () => {
     const anon = grantAll("anon");

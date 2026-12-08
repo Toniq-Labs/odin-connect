@@ -1374,7 +1374,8 @@ client sends a heartbeat every 10 s and reconnects when one goes unanswered
 for 5 s or the connection drops (after 1 s, doubling up to 30 s). After the
 gateway refuses three tokens in a row it stops asking (`degraded`): channels
 it already has keep streaming, and `setUser()`, a new channel or
-`ws.reconnect()` try again. Handlers that throw are reported with
+`ws.reconnect()` try again. If the connection drops while degraded, the
+client goes back to `reconnecting` and tries again with backoff. Handlers that throw are reported with
 `console.error` and don't affect other handlers.
 
 ### Options

@@ -14,6 +14,12 @@ const TOKEN_RENEWAL_LEAD_MS = 30_000;
 const TOKEN_RENEWAL_JITTER_MS = 5_000;
 /** …but never sooner than this after getting it. */
 const TOKEN_MIN_RENEWAL_MS = 30_000;
+/**
+ * Tokens live about 5 minutes. Their expiry is server time, so a device clock
+ * that runs behind would make them look longer-lived: the client counts at
+ * most this long from when a token arrived.
+ */
+const TOKEN_MAX_LIFETIME_MS = 5 * 60_000;
 /** A failed token request retries after 5 s, doubling up to 60 s. */
 const TOKEN_RETRY_BASE_MS = 5_000;
 const TOKEN_RETRY_CAP_MS = 60_000;
@@ -77,7 +83,8 @@ export interface OdinWsOptions {
  * - `reconnecting`: the connection dropped; trying again with backoff.
  * - `degraded`: the gateway refused tokens 3 times in a row. Channels the
  *   connection already has keep streaming; `setUser`, a new subscription or
- *   `reconnect()` try again.
+ *   `reconnect()` try again. If the connection drops, the client goes back
+ *   to `reconnecting` and tries again with backoff.
  * - `closed`: `close()` was called. Final.
  */
 export type OdinWsState =
@@ -136,6 +143,13 @@ type Entry = {
 
 type Timer = ReturnType<typeof setTimeout>;
 
+/** A `subscribe` frame waiting for its `subscription_ack`. */
+type SubscribeBatch = {
+  channels: string[];
+  /** Local time after which it is presumed accepted. */
+  deadline: number;
+};
+
 /**
  * Live Odin data over the odin-ws gateway. Experimental: the API may change
  * in a minor release until the gateway protocol is versioned.
@@ -178,12 +192,14 @@ export class OdinWs {
   private _authRetryTimer: Timer | null = null;
   private _authRetryMs = AUTH_RETRY_BASE_MS;
   private _authRejections = 0;
-  private _subscribeBatches: string[][] = [];
+  private _subscribeBatches: SubscribeBatch[] = [];
   private _subscribeAckTimer: Timer | null = null;
 
   private _token: WsToken | null = null;
   /** Local time the current token arrived (its expiry is server time). */
   private _tokenReceivedAt = 0;
+  /** Local time the current token expires, capped at `TOKEN_MAX_LIFETIME_MS`. */
+  private _tokenExpiresAt = 0;
   /** Bumped whenever an in-flight token request must be ignored. */
   private _tokenGeneration = 0;
   private _tokenInFlight = false;
@@ -355,11 +371,23 @@ export class OdinWs {
     for (const listener of [...this._stateListeners]) safeCall(listener, state);
   }
 
-  /** Channels that want a token: open and not refused, at most 32. */
+  /**
+   * Channels that want a token: open and not refused, at most 32. Channels
+   * already streaming (or being subscribed) come first, so a channel that
+   * becomes pending again, say on login, never pushes out a live one.
+   */
   private requestableChannels(): string[] {
-    const channels: string[] = [];
+    const live: string[] = [];
+    const pending: [string, Entry][] = [];
     for (const [channel, entry] of this._entries) {
-      if (entry.status === "denied") continue;
+      if (entry.status === "active" || entry.status === "subscribing") {
+        live.push(channel);
+      } else if (entry.status === "pending") {
+        pending.push([channel, entry]);
+      }
+    }
+    const channels = live.slice(0, MAX_CHANNELS);
+    for (const [channel, entry] of pending) {
       if (channels.length === MAX_CHANNELS) {
         this.deny(entry, {
           channel,
@@ -478,8 +506,11 @@ export class OdinWs {
       });
     }
     this._token = token;
-    this._tokenReceivedAt = Date.now();
-    this.scheduleRenewal(token);
+    const now = Date.now();
+    this._tokenReceivedAt = now;
+    this._tokenExpiresAt =
+      now + Math.min(token.expiresAt.getTime() - now, TOKEN_MAX_LIFETIME_MS);
+    this.scheduleRenewal();
 
     if (this._socket && this._opened) {
       if (revoked.length > 0 && this._authed) {
@@ -492,11 +523,11 @@ export class OdinWs {
     // Otherwise the socket is still opening, and onopen presents this token.
   }
 
-  private scheduleRenewal(token: WsToken): void {
+  private scheduleRenewal(): void {
     this.clearTimer("_tokenRenewalTimer");
     const lead = TOKEN_RENEWAL_LEAD_MS + Math.random() * TOKEN_RENEWAL_JITTER_MS;
     const delay = Math.max(
-      token.expiresAt.getTime() - Date.now() - lead,
+      this._tokenExpiresAt - Date.now() - lead,
       TOKEN_MIN_RENEWAL_MS
     );
     this._tokenRenewalTimer = setTimeout(() => {
@@ -524,7 +555,7 @@ export class OdinWs {
     // against the local clock would fetch tokens in a loop.
     return (
       now - this._tokenReceivedAt < TOKEN_RENEWAL_LEAD_MS / 2 ||
-      this._token.expiresAt.getTime() - now > TOKEN_RENEWAL_LEAD_MS / 2
+      this._tokenExpiresAt - now > TOKEN_RENEWAL_LEAD_MS / 2
     );
   }
 
@@ -566,7 +597,7 @@ export class OdinWs {
     socket.onclose = () => {
       if (this._socket !== socket) return;
       this.detachSocket();
-      this.scheduleReconnect();
+      this.onConnectionLost();
     };
   }
 
@@ -608,20 +639,32 @@ export class OdinWs {
       }
     }
     if (channels.length === 0) return;
-    this._subscribeBatches.push(channels);
+    this._subscribeBatches.push({
+      channels,
+      deadline: Date.now() + SUBSCRIBE_ACK_TIMEOUT_MS,
+    });
     this.send({ type: "subscribe", data: { channels } });
-    if (!this._subscribeAckTimer) {
-      this._subscribeAckTimer = setTimeout(() => {
-        this._subscribeAckTimer = null;
-        // The ack never came: the subscription most likely registered anyway.
-        for (const batch of this._subscribeBatches.splice(0)) {
-          for (const channel of batch) {
-            const entry = this._entries.get(channel);
-            if (entry?.status === "subscribing") entry.status = "active";
-          }
+    if (!this._subscribeAckTimer) this.armSubscribeAckTimer();
+  }
+
+  /** Time out the oldest batch still waiting for its ack, each on its own deadline. */
+  private armSubscribeAckTimer(): void {
+    this.clearTimer("_subscribeAckTimer");
+    const oldest = this._subscribeBatches[0];
+    if (!oldest) return;
+    this._subscribeAckTimer = setTimeout(() => {
+      this._subscribeAckTimer = null;
+      const now = Date.now();
+      // The ack never came: the subscription most likely registered anyway.
+      while (this._subscribeBatches[0] && this._subscribeBatches[0].deadline <= now) {
+        const batch = this._subscribeBatches.shift()!;
+        for (const channel of batch.channels) {
+          const entry = this._entries.get(channel);
+          if (entry?.status === "subscribing") entry.status = "active";
         }
-      }, SUBSCRIBE_ACK_TIMEOUT_MS);
-    }
+      }
+      this.armSubscribeAckTimer();
+    }, Math.max(oldest.deadline - Date.now(), 0));
   }
 
   private scheduleReconnect(): void {
@@ -639,6 +682,17 @@ export class OdinWs {
       this._reconnectTimer = null;
       this.connect();
     }, delay);
+  }
+
+  /** The connection is gone (closed, or a heartbeat went unanswered). */
+  private onConnectionLost(): void {
+    if (this._state === "degraded") {
+      // Nothing streams any more, so degraded has nothing left to keep:
+      // start over, with backoff, instead of sitting there silently.
+      this._authRejections = 0;
+      this.setState("reconnecting");
+    }
+    this.scheduleReconnect();
   }
 
   /** Close the socket without a reconnect. */
@@ -691,7 +745,7 @@ export class OdinWs {
         this._pongTimer = null;
         // No pong: the connection is dead even if the socket hasn't noticed.
         this.dropSocket();
-        this.scheduleReconnect();
+        this.onConnectionLost();
       }, PONG_TIMEOUT_MS);
       this.send({ type: "heartbeat" });
     }, HEARTBEAT_INTERVAL_MS);
@@ -770,19 +824,21 @@ export class OdinWs {
     }
     // The gateway drops refused channels silently: whatever this ack's
     // request asked for and the ack leaves out was refused. Acks are matched
-    // by content (the oldest batch they overlap), or to the oldest batch when
-    // empty (a batch refused whole).
+    // by content (the oldest batch they overlap). An empty ack (a batch
+    // refused whole) can only be matched when one batch is waiting: with
+    // more, an earlier batch's ack may have been lost, and denying the wrong
+    // batch would stop channels that stream. Those batches time out instead.
     const index =
       acked.size === 0
-        ? this._subscribeBatches.length > 0
+        ? this._subscribeBatches.length === 1
           ? 0
           : -1
         : this._subscribeBatches.findIndex((batch) =>
-            batch.some((channel) => acked.has(channel))
+            batch.channels.some((channel) => acked.has(channel))
           );
     if (index !== -1) {
       const [batch] = this._subscribeBatches.splice(index, 1);
-      for (const channel of batch) {
+      for (const channel of batch.channels) {
         const entry = this._entries.get(channel);
         if (acked.has(channel) || entry?.status !== "subscribing") continue;
         this.deny(entry, {
@@ -792,7 +848,7 @@ export class OdinWs {
         });
       }
     }
-    if (this._subscribeBatches.length === 0) this.clearTimer("_subscribeAckTimer");
+    if (index === 0) this.armSubscribeAckTimer();
   }
 
   private deliver(frame: Extract<ServerFrame, { type: "message" }>): void {
