@@ -1,5 +1,5 @@
 import { AxiosError, AxiosHeaders } from "axios";
-import { OdinApiError, toApiError } from "./api-error";
+import { OdinApiError, toApiError, toStrictApiError } from "./api-error";
 
 function axiosError(status: number | undefined, data?: unknown): AxiosError {
   const err = new AxiosError("Request failed");
@@ -58,5 +58,30 @@ describe("toApiError", () => {
     expect(err).toBeInstanceOf(OdinApiError);
     expect(err.message).toBe("Image upload failed");
     expect(err.cause).toBe("nope");
+  });
+});
+
+describe("OdinApiError", () => {
+  it("names itself in the stack header", () => {
+    const err = new OdinApiError("Token not found", { status: 404 });
+    expect(err.name).toBe("OdinApiError");
+    expect(err.stack?.startsWith("OdinApiError: Token not found")).toBe(true);
+    expect(Object.keys(err)).not.toContain("name");
+  });
+});
+
+describe("toStrictApiError", () => {
+  it("wraps a non-axios Error, keeping its message and cause", () => {
+    const cause = new TypeError("x.map is not a function");
+    const err = toStrictApiError(cause, "fallback");
+    expect(err.name).toBe("OdinApiError");
+    expect(err.message).toBe("x.map is not a function");
+    expect(err.status).toBeUndefined();
+    expect(err.cause).toBe(cause);
+  });
+
+  it("passes an OdinApiError through", () => {
+    const original = new OdinApiError("Nope", { status: 400 });
+    expect(toStrictApiError(original, "fallback")).toBe(original);
   });
 });

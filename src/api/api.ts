@@ -15,7 +15,7 @@ import { BASE_URL_ENV, IMAGE_CDN_ENV } from "../core/constants";
 import { Environment } from "../core/models/environment";
 import { WsToken, WsTokenDenial } from "../core/models/ws";
 import { OdinCommunitiesClient, OdinCommunitiesReader } from "./communities";
-import { OdinApiError, toApiError } from "./api-error";
+import { OdinApiError, toApiError, toStrictApiError } from "./api-error";
 
 export type Pagination = {
   page: number;
@@ -115,7 +115,7 @@ export class OdinApi {
     try {
       return await fn();
     } catch (error) {
-      throw toApiError(error, fallback);
+      throw toStrictApiError(error, fallback);
     }
   }
 

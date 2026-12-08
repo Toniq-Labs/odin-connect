@@ -256,7 +256,7 @@ const odinConnect = new OdinConnect({
   lang: "en",         // Popup UI language: "en" | "zh" (default "en")
   mode: "auto",       // "auto" (default) | "popup" | "redirect", see below
   sessionCheckIntervalMs: 300_000, // session check interval (default 5 min), see below
-  sessionKey: "p256", // "ed25519" (default) | "p256" (non-extractable), see "The session key"
+  sessionKey: "ed25519", // default; "p256" (non-extractable) only once Odin accepts it, see "The session key"
 });
 ```
 
@@ -379,7 +379,8 @@ key** (WebCrypto, `extractable: false`) with `sessionKey: "p256"`. The
 default stays `"ed25519"`, the extractable key of 2.0 and 2.1, because the
 deprecated `restoreSession()` can only return the delegation identity
 synchronously with it. Opt in once your app reads the identity from
-`state.user` or after `await ready()`.
+`state.user` or after `await ready()`, and once Odin accepts P-256 keys in
+your environment (see [Upgrading from 2.1 to 2.2](#upgrading-from-21-to-22)).
 
 With `"p256"`, where the browser allows it, the key's `CryptoKeyPair` stays
 in IndexedDB (database `odin_connect`); the stored session and the pending
@@ -398,6 +399,10 @@ Even with `"p256"`, the SDK falls back to the Ed25519 key:
   browsers);
 - for a connect started within the first milliseconds after the page loads,
   before the P-256 key (generated in the background) is ready.
+
+There is no fallback when Odin itself refuses the key: if odin.fun or
+odin-api in your environment does not accept P-256 keys yet, a connect with
+`"p256"` ends `"unverified"`.
 
 Stored sessions restore with either setting: sessions stored by 2.0 and 2.1
 keep their Ed25519 key until they expire, and a P-256 session still restores
@@ -608,7 +613,7 @@ leaves `error` unset. Popup promises still reject with the 1.6.0 text
 | `missing_request_id` | No request id, or no identity, to bind the identity proof. |
 | `unsupported_identity` | The user's wallet cannot sign the identity proof. |
 | `no_action` | Odin has no authorize page for this action. |
-| `session_revoked` | The user is logged out on odin.fun, so the action cannot run. The SDK logs the user out too (`state.user` becomes `null`, `state.logoutReason` is `"revoked"`); the request stays `"rejected"`. |
+| `session_revoked` | The user is logged out on odin.fun, so the action cannot run. The SDK logs the user out too (`state.user` becomes `null`, `state.logoutReason` is `"revoked"`); the request stays `"rejected"`. Show the logout notice (from `logoutReason`), not an action error, and don't retry the action: it needs a new connect. A 1.6.0-style popup promise still rejects with the action's failure text, so check `request.error` before showing it. |
 | `popup_closed` | Set by the SDK, popup mode only: the popup was closed without an answer (checked every 500 ms, then a 1.5 s grace period for an answer posted just before the close). |
 | `navigated_back` | Set by the SDK, redirect mode only: the user pressed Back on Odin and the browser restored the app page from its back-forward cache without a result. |
 
@@ -643,10 +648,10 @@ A stored session with an API key (`requires_api`) ends when odin-api stops
 accepting its JWT: it expired, or the user logged out on odin.fun. The SDK
 then logs the user out: `state.user` becomes `null` and the stored session and
 API key are cleared, so apps that render from `state` need no code for it.
-On `env: "legacy"` (legacy.odin.fun and odin-api `/v1`) this starts once
-legacy.odin.fun and `/v1` support it; until then the user stays logged in
-until a request sent with the API key is refused (even past the key's
-expiry). Unlike `disconnect()`, `state.request` is kept, so a request in flight still
+On `env: "legacy"` (legacy.odin.fun and odin-api `/v1`) the session check
+runs too, but a logout on legacy.odin.fun ends app sessions only once `/v1`
+turns on its session store; until then only an expired or refused key
+logs the user out there. Unlike `disconnect()`, `state.request` is kept, so a request in flight still
 settles (e.g. a `createToken` whose image upload got the `401` ends as
 `"failed"`).
 
@@ -664,10 +669,11 @@ settles (e.g. a `createToken` whose image upload got the `401` ends as
 - **Any action:** when Odin rejects an action with `session_revoked` (the
   user is logged out on odin.fun), the SDK logs the user out at once, with or
   without an API key. The request stays `"rejected"` with that `error`.
+  Show the logout notice, not an action error, and don't retry the action.
 - Being offline, a `5xx` or a `403` is not a logout: the session is kept and
-  the next load or focus checks again. On `env: "legacy"`, a `404`
-  (odin-api `/v1` has no session check yet) is not a logout either; the SDK
-  then asks again after `sessionCheckIntervalMs`.
+  the next load or focus checks again. On `env: "legacy"`, a `404` (from a
+  `/v1` deployment without the session check) is not a logout either; the
+  SDK then asks again after `sessionCheckIntervalMs`.
 
 `state.logoutReason` says why, when the SDK logged the user out on its own:
 `"revoked"` (the user is logged out on odin.fun: an action came back with
@@ -847,6 +853,13 @@ required. What to know:
 [The session key](#the-session-key)). There is no breaking change: without
 the option, nothing changes. Before you turn it on:
 
+- **Odin must accept P-256 keys in your environment first.** P-256 support
+  in odin.fun's authorize page and in odin-api's `POST /connect/verify`
+  ships separately from this SDK, on `dev` first (`prod` and `staging` share
+  odin-api `/v2`). Until it is live in your environment, a connect with
+  `"p256"` ends `"unverified"`; there is no fallback. Test one connect with
+  the option before you ship it. `legacy` always uses Ed25519. If your
+  backend verifies logins with `odin-auth-verify`, use 0.0.4 or later.
 - **The delegation identity after a reload arrives with `ready()`.** The
   P-256 key is read from IndexedDB, which is asynchronous. `state.user`
   (after `ready()`) has it; the deprecated `restoreSession()` called before
@@ -871,8 +884,10 @@ The release that adds [`odin-connect/api`](#reading-data-without-login-odin-conn
 has no breaking change. It marks `apiKey`, `onUnauthorized`,
 `verifyConnect()`, `checkConnectSession()`, `BASE_URL` and `ENV` on
 `odinConnect.api` as deprecated (removed from the public type in 3.0), and
-uploads, community calls and the connect calls now throw
-[`OdinApiError`](#errors) (same message, plus `status`). See
+failed requests from uploads, community calls and the connect calls now
+throw [`OdinApiError`](#errors) (same message, plus `status`). Checks made
+before a request is sent (upload validation, "API key is not set") still
+throw a plain `Error`. See
 `MIGRATION-2.0.md` for the checklist.
 
 ## Connected User Operations
@@ -1080,8 +1095,12 @@ try {
 Check `name` rather than `instanceof OdinApiError`: `instanceof` fails when an
 app ends up with two copies of the SDK.
 
-`OdinApi` throws `OdinApiError` from every method. On `odinConnect.api`,
-uploads, community calls and the connect calls throw it too, but the plain
+`OdinApi` throws `OdinApiError` from every method, including when a
+response cannot be processed (`cause` holds the original error). On
+`odinConnect.api`, failed requests from uploads, community calls and the
+connect calls throw it too; checks made before a request is sent (upload
+validation, "API key is not set" on uploads and mutations) still throw a
+plain `Error`. The plain
 reads (`getToken`, `getTokens`, `getUser`, …) still throw the axios error in
 2.x so existing `err.response.status` checks keep working. From 3.0 they
 throw `OdinApiError` as well.
@@ -1221,7 +1240,7 @@ const banner = odinConnect.api.communities.getBannerImageUrl(principal);
 | Filter | Type | Description |
 |--------|------|-------------|
 | `search` | `string` | Match username, bio or principal (max 128 chars) |
-| `role_in` | `OdinCommunityRole[]` | Only communities where the connected user holds one of these roles. Requires an API key (rejects with `"API key is not set"` otherwise); an empty array means no role filter. |
+| `role_in` | `OdinCommunityRole[]` | Only communities where the connected user holds one of these roles. Requires an API key (rejects with an `OdinApiError` `"API key is not set"` otherwise; not available on `OdinApi`); an empty array means no role filter. |
 
 #### Member actions
 
