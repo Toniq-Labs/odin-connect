@@ -182,4 +182,12 @@ describe("getWsToken", () => {
     vi.spyOn(api["_httpClient"], "post").mockResolvedValue({ ...response, expires_at: "soon" });
     await expect(api.getWsToken(["x"])).rejects.toBeInstanceOf(OdinApiError);
   });
+
+  it("wraps an error from an unexpected response in OdinApiError", async () => {
+    const api = new OdinApi();
+    vi.spyOn(api["_httpClient"], "post").mockResolvedValue(null);
+    const err = await api.getWsToken(["x"]).catch((e) => e);
+    expect(err).toBeInstanceOf(OdinApiError);
+    expect(err.cause).toBeInstanceOf(TypeError);
+  });
 });

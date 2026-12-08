@@ -320,7 +320,7 @@ export class OdinApi {
       );
       return toWsToken(response);
     } catch (error) {
-      throw toApiError(error, "Failed to get a websocket token");
+      throw toStrictApiError(error, "Failed to get a websocket token");
     }
   }
 }
