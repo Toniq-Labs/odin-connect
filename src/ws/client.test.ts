@@ -590,6 +590,51 @@ describe("OdinWs PR #50 review fixes", () => {
   });
 });
 
+describe("OdinWs PR #50 review nits", () => {
+  it("lets a token request in flight land when more channels arrive, then asks for a wider one", async () => {
+    const resolvers: ((t: WsToken) => void)[] = [];
+    const calls: string[][] = [];
+    const getToken = vi.fn((c: readonly string[]) => {
+      calls.push([...c]);
+      return new Promise<WsToken>((r) => resolvers.push(r));
+    });
+    const ws = new OdinWs({ WebSocket: FakeSocket, getToken });
+    ws.subscribe(TRADES, vi.fn());
+    await vi.advanceTimersByTimeAsync(250);
+    ws.subscribe(BTC, vi.fn());
+    await vi.advanceTimersByTimeAsync(250);
+    expect(getToken).toHaveBeenCalledTimes(1);
+
+    resolvers[0](token([TRADES], { name: "first" }));
+    await vi.advanceTimersByTimeAsync(0);
+    const socket = latest();
+    socket.open();
+    expect(socket.last("auth")).toEqual({ type: "auth", data: { token: "first" } });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(calls[1]).toEqual([TRADES, BTC]);
+    ws.close();
+  });
+
+  it("never sends a heartbeat before the first auth frame", async () => {
+    const ws = new OdinWs({ WebSocket: FakeSocket, getToken: grantAll() });
+    ws.subscribe(TRADES, vi.fn());
+    await vi.advanceTimersByTimeAsync(250);
+    const socket = latest();
+    let resolveUser!: (t: WsToken) => void;
+    ws.setUser({ getWsToken: vi.fn(() => new Promise<WsToken>((r) => (resolveUser = r))) });
+    socket.open(); // the anonymous token was dropped: nothing to present yet
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(socket.sent).toEqual([]);
+
+    resolveUser(token([TRADES], { name: "user1" }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket.types()[0]).toBe("auth");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(socket.types()).toContain("heartbeat");
+    ws.close();
+  });
+});
+
 describe("OdinWs.setUser", () => {
   it("logging in swaps the token on the open connection", async () => {
     const anon = grantAll("anon");

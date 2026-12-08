@@ -1,5 +1,6 @@
 import { DelegationIdentity } from "@dfinity/identity";
 import { OdinApiClient } from "../api/api";
+import type { WsToken } from "../core/models/ws";
 import {
   AddLiquidityOptions,
   BuyOptions,
@@ -11,6 +12,9 @@ import {
   SwapOptions,
   TransferOptions,
 } from "./canister";
+
+const NO_API_KEY_MESSAGE =
+  "The user is connected without an API key: connect with requires_api: true to read their own channels";
 
 export class ConnectedUser {
   private _identity: DelegationIdentity | null;
@@ -51,9 +55,22 @@ export class ConnectedUser {
    * channels (`user-balances`, `user-notifications`, private community and
    * token chats they can read). Pass the user to `OdinWs.setUser` instead of
    * calling this yourself. A `401` logs the user out like any other call.
+   *
+   * Needs a connect with `requires_api: true`: without the API key the
+   * request goes out anonymously, and the user's own channels come back
+   * `UNAUTHORIZED` with a message saying so.
    */
-  getWsToken(channels: readonly string[]) {
-    return this._api.getWsToken(channels);
+  async getWsToken(channels: readonly string[]): Promise<WsToken> {
+    const token = await this._api.getWsToken(channels);
+    if (this._api.apiKey) return token;
+    return {
+      ...token,
+      denied: token.denied.map((denial) =>
+        denial.code === "UNAUTHORIZED"
+          ? { ...denial, message: NO_API_KEY_MESSAGE }
+          : denial
+      ),
+    };
   }
 
   buildAvatarImageUrl(): string {

@@ -347,6 +347,8 @@ results from Step 7 (and what could not be tested, e.g. no wallet device).
 | `OdinApiError` | Thrown by failed odin-api calls: `name: "OdinApiError"`, the API's `message`, `status` when a response came back, `cause`. On `odin.api`, plain reads still throw the axios error until 3.0. |
 | `odin.api.apiKey` / `onUnauthorized` / `verifyConnect()` / `checkConnectSession()` / `BASE_URL` / `ENV` | Deprecated (internal to `OdinConnect`), removed from the public type in 3.0. Use `state.user` and `ConnectedUser`; `env` instead of `ENV`. |
 | `new OdinApi({ env? })` from `odin-connect/api` | Read-only client for reads without login or `OdinConnect` (server, SSR, scripts). Same reads as `odin.api`, read-only `communities`, no API key; always throws `OdinApiError`. |
+| `new OdinWs({ env?, WebSocket?, getToken? })` from `odin-connect/ws` | Experimental. Live data over the odin-ws gateway: `subscribe(odinChannels.…(), handler, { onDenied? })` → `unsubscribe`, `setUser(state.user)`, `state` / `onStateChange()`, `reconnect()`, `close()`. Throws `OdinWsError`. |
+| `OdinApi.getWsToken(channels)` / `ConnectedUser.getWsToken(channels)` | Websocket token for `channels` (anonymous / also the user's own channels). `OdinWs` calls them; apps rarely need to. |
 
 ## Upgrading from 2.0 to 2.1
 
@@ -449,3 +451,21 @@ to. Do these checks:
    route, SSR, a script) can use `new OdinApi({ env })` from
    `odin-connect/api` instead of constructing `OdinConnect`. Its TypeScript
    types need `"moduleResolution": "bundler"`, `"node16"` or `"nodenext"`.
+
+## `odin-connect/ws` (experimental, 2.x)
+
+The release that adds `odin-connect/ws` changes nothing an app must react
+to. Adopt it only if the owner asks for live data:
+
+1. Create one `OdinWs` per page (`new OdinWs({ env })`, the same `env` as
+   `OdinConnect`) and close it when the page goes. On Node 20, pass a
+   `WebSocket` implementation (for example from the `ws` package).
+2. Keep it in step with the login: `odin.subscribe((s) => ws.setUser(s.user))`.
+   Do not pass the API key or call `getWsToken` yourself.
+3. The user's own channels (`userBalances`, `userNotifications`, private
+   chats) need a connect with `requires_api: true`. Without it they are
+   refused `UNAUTHORIZED`; check the app's `connect()` options.
+4. Handle `onDenied` per subscription and show `ws.state`
+   (`degraded`, `reconnecting`) if live data matters to the page.
+5. The API may change in a minor release: if the app depends on it, pin
+   the minor version with a `~` range in `package.json`.

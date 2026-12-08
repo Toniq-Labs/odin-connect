@@ -890,6 +890,13 @@ before a request is sent (upload validation, "API key is not set") still
 throw a plain `Error`. See
 `MIGRATION-2.0.md` for the checklist.
 
+### `odin-connect/ws`
+
+The release that adds [`odin-connect/ws`](#live-data-odin-connectws)
+(experimental) has no breaking change. To use it, pass `state.user` to
+`ws.setUser()` on every state change; the user's own channels need a connect
+with `requires_api: true`. See `MIGRATION-2.0.md` for the checklist.
+
 ## Connected User Operations
 
 Once connected, `odinConnect.user` (`state.user`) is a `ConnectedUser` with the following capabilities:
@@ -1294,7 +1301,9 @@ request.
 Pass the connected user to `setUser()` and the client also gets that user's
 own channels (`userBalances`, `userNotifications`, holder-only and
 members-only chats). Call it with every state change; the same user again
-does nothing:
+does nothing. The user's own channels need a connect with
+`requires_api: true`: without the API key the token request is anonymous and
+those channels are refused `UNAUTHORIZED`, with a message saying so.
 
 ```typescript
 odinConnect.subscribe((state) => ws.setUser(state.user));

@@ -203,6 +203,8 @@ export class OdinWs {
   /** Bumped whenever an in-flight token request must be ignored. */
   private _tokenGeneration = 0;
   private _tokenInFlight = false;
+  /** A wider token was wanted while one was in flight: ask once it lands. */
+  private _tokenWanted = false;
   private _tokenRetryAttempts = 0;
   private _tokenDebounceTimer: Timer | null = null;
   private _tokenRenewalTimer: Timer | null = null;
@@ -425,8 +427,10 @@ export class OdinWs {
     const granted = new Set(this._token?.granted ?? []);
     if (!this._token || channels.some((c) => !granted.has(c))) {
       this.scheduleTokenRequest();
-      return;
     }
+    // Use the token there is, even a narrower one: channels it doesn't cover
+    // wait for the wider token, which is then presented in place.
+    if (!this._token) return;
     if (!this._socket) {
       if (!this._reconnectTimer) this.connect();
       return;
@@ -444,6 +448,12 @@ export class OdinWs {
       const channels = this.requestableChannels();
       if (this._token && channels.every((c) => granted.has(c))) {
         this.update();
+        return;
+      }
+      if (this._tokenInFlight) {
+        // Cancelling the request in flight for a wider one could starve the
+        // client when channels keep arriving: let it land, then ask again.
+        this._tokenWanted = true;
         return;
       }
       void this.fetchToken();
@@ -466,12 +476,15 @@ export class OdinWs {
       ? (c: readonly string[]) => this._user!.getWsToken(c)
       : this._anonymous;
     this._tokenInFlight = true;
+    this._tokenWanted = false;
     let token: WsToken;
     try {
       token = await source(channels);
     } catch {
       if (generation !== this._tokenGeneration) return;
       this._tokenInFlight = false;
+      // The retry asks for every channel open by then.
+      this._tokenWanted = false;
       const delay = Math.min(
         TOKEN_RETRY_BASE_MS * 2 ** this._tokenRetryAttempts++,
         TOKEN_RETRY_CAP_MS
@@ -486,6 +499,10 @@ export class OdinWs {
     this._tokenInFlight = false;
     this._tokenRetryAttempts = 0;
     this.applyToken(token, channels);
+    if (this._tokenWanted) {
+      this._tokenWanted = false;
+      this.update();
+    }
   }
 
   private applyToken(token: WsToken, requested: string[]): void {
@@ -541,6 +558,7 @@ export class OdinWs {
     this._token = null;
     this._tokenGeneration++;
     this._tokenInFlight = false;
+    this._tokenWanted = false;
     this._tokenRetryAttempts = 0;
     this.clearTimer("_tokenDebounceTimer");
     this.clearTimer("_tokenRenewalTimer");
@@ -583,7 +601,8 @@ export class OdinWs {
     socket.onopen = () => {
       if (this._socket !== socket) return;
       this._opened = true;
-      this.startHeartbeat();
+      // Heartbeats start with the first auth frame (presentToken): the
+      // gateway expects auth first, and the token may still be on its way.
       this.presentToken();
     };
     socket.onmessage = (event) => {
@@ -607,10 +626,11 @@ export class OdinWs {
    * narrower token can't let them through early.
    */
   private presentToken(): void {
-    if (!this._socket || !this._token) return;
+    if (!this._socket || !this._opened || !this._token) return;
     this.clearTimer("_authRetryTimer");
     this._pendingAuths++;
     this.send({ type: "auth", data: { token: this._token.token } });
+    if (!this._heartbeatTimer) this.startHeartbeat();
     this.clearTimer("_authAckTimer");
     this._authAckTimer = setTimeout(() => {
       this._authAckTimer = null;
