@@ -31,6 +31,7 @@ A TypeScript SDK for integrating with the [Odin](https://odin.fun) decentralized
   - [Tokens](#tokens)
   - [Users](#users)
   - [Communities](#communities)
+- [Live data (`odin-connect/ws`)](#live-data-odin-connectws)
 - [Utilities](#utilities)
 - [Configuration](#configuration)
 - [Types](#types)
@@ -889,6 +890,13 @@ before a request is sent (upload validation, "API key is not set") still
 throw a plain `Error`. See
 `MIGRATION-2.0.md` for the checklist.
 
+### `odin-connect/ws`
+
+The release that adds [`odin-connect/ws`](#live-data-odin-connectws)
+(experimental) has no breaking change. To use it, pass `state.user` to
+`ws.setUser()` on every state change; the user's own channels need a connect
+with `requires_api: true`. See `MIGRATION-2.0.md` for the checklist.
+
 ## Connected User Operations
 
 Once connected, `odinConnect.user` (`state.user`) is a `ConnectedUser` with the following capabilities:
@@ -1259,6 +1267,137 @@ await c.removeRecommendedToken(principal, "2jjj");
 
 Not covered yet: enabling/editing a community profile (multipart banner upload) and community chat (`/comments` with `context_type=community`).
 
+## Live data (`odin-connect/ws`)
+
+> **Experimental.** `odin-connect/ws` may change in a minor release until the
+> odin-ws protocol is versioned. Odin also plans per-app keys for the
+> gateway; once they launch, a key may become required, and older versions
+> of this client may stop connecting until you upgrade and add one.
+
+`OdinWs` streams live Odin data (trades, token updates, comments, balances,
+the BTC price) over the odin-ws gateway. Like `odin-connect/api`, it runs in
+browsers and in Node, and importing it doesn't load the auth or action code.
+
+```typescript
+import { OdinWs, odinChannels } from "odin-connect/ws";
+
+const ws = new OdinWs({ env: "prod" }); // anonymous: public channels
+
+const off = ws.subscribe(odinChannels.tokenTrades("2jjj"), (msg) => {
+  // msg.kind: "created"; msg.data.trade.amount_btc: bigint
+  console.log(msg.kind, msg.data.trade, msg.data.token);
+});
+
+off();      // unsubscribe
+ws.close(); // done with the client
+```
+
+The client connects on the first `subscribe()` and closes the connection
+when the last subscription goes. Subscriptions made within 250 ms share one
+request.
+
+### Logged-in channels
+
+Pass the connected user to `setUser()` and the client also gets that user's
+own channels (`userBalances`, `userNotifications`, holder-only and
+members-only chats). Call it with every state change; the same user again
+does nothing. The user's own channels need a connect with
+`requires_api: true`: without the API key the token request is anonymous and
+those channels are refused `UNAUTHORIZED`, with a message saying so.
+
+```typescript
+odinConnect.subscribe((state) => ws.setUser(state.user));
+
+ws.subscribe(odinChannels.userBalances(principal), (msg) => {
+  console.log(msg.data.tokenid, msg.data.balance); // bigint
+});
+```
+
+The app never hands the API key to the websocket: `OdinWs` asks odin-api
+(`ConnectedUser.getWsToken`) for a 5-minute token that covers only the
+channels you have open, renews it before it expires, and sends it as the
+first frame on the connection, never in the URL. Logging in keeps the
+connection; logging out or switching users reconnects, so nothing of the
+previous user's keeps arriving. A `401` from the token request logs the user
+out like any other call.
+
+### Channels
+
+| Builder | Channel | Who can read it | `msg.data` |
+| --- | --- | --- | --- |
+| `tokenTrades(tokenId)` | `odin.<id>.token-trades` | everyone | `{ trade, token }` |
+| `userTrades(principal)` | `odin.<p>.user-trades` | everyone | `{ trade, token }` |
+| `allTrades()` | `odin.all.trade` | everyone | `{ trade, token }` |
+| `tokenUpdates(tokenId)` | `odin.<id>.token-updates` | everyone | token row |
+| `allTokens()` | `odin.all.token` | everyone | token row |
+| `tokenComments(tokenId)` | `odin.<id>.token-comments` | everyone | comment, or ban |
+| `userBalances(principal)` | `odin.<p>.user-balances` | that user | `{ token, tokenid, balance }` |
+| `btcPrice()` | `odin.btc.price` | everyone | `{ symbol, amount, datetime }` |
+| `tokenCommentsPrivate(tokenId)` | `odin.<id>.token-comments-private` | holders | untyped |
+| `userTokenPosts(principal)` | `odin.<p>.user-token-posts` | everyone | untyped |
+| `userNotifications(principal)` | `odin.<p>.user-notifications` | that user | untyped |
+| `communityComments(principal)` | `odin.<c>.community-comments` | everyone (members only if private) | untyped |
+| `communityCommentsPrivate(principal)` | `odin.<c>.community-comments-private` | members | untyped |
+| `communityAnnouncements(principal)` | `odin.<c>.community-announcements` | everyone (members only if private) | untyped |
+| `allTokenPosts()` | `odin.all.token-post` | everyone | untyped |
+| `allCommunities()` | `odin.all.community` | everyone | untyped |
+| `allAnnouncements()` | `odin.all.announcement` | everyone | untyped |
+| `allTokenEvents()` | `odin.all.token-event` | everyone | untyped |
+
+Every handler receives `{ channel, kind, data, seq, ts }`. The message type
+follows the channel name, so `msg.data` is typed for the channels above that
+list a shape. On the untyped ones `data` is the payload as the gateway sends
+it (`Record<string, unknown>`); types for them come in later releases.
+Amounts are `bigint`. odin-api sends most of them as JSON numbers, so a
+value above 2^53 is already rounded when it arrives (balances are exact).
+`seq` restarts after a reconnect, and `ts` is when the gateway sent the
+message (epoch ms). Messages are hints on top of a REST read, not a
+replacement: nothing is replayed after a reconnect.
+
+At most 32 channels can be open at once.
+
+### Refused channels
+
+A channel the user can't read is not an error. Pass `onDenied` to hear
+about it:
+
+```typescript
+ws.subscribe(odinChannels.userBalances(principal), onBalance, {
+  onDenied: ({ channel, code, message }) => {
+    // code: "UNAUTHORIZED" (log in) | "FORBIDDEN" | "INVALID_CHANNEL"
+    //       | "REJECTED" (the gateway dropped it) | "TOO_MANY_CHANNELS"
+  },
+});
+```
+
+A refused channel isn't retried until the user changes or you subscribe to
+it again after unsubscribing every handler. A `TOO_MANY_CHANNELS` refusal
+isn't retried on a user change either, nor when other channels are
+unsubscribed: unsubscribe every handler for it and subscribe again.
+
+### Connection state
+
+`ws.state` is `idle`, `connecting`, `open`, `reconnecting`, `degraded` or
+`closed`; `ws.onStateChange(listener)` returns an unsubscribe function. The
+client sends a heartbeat every 10 s and reconnects when one goes unanswered
+for 5 s or the connection drops (after 1 s, doubling up to 30 s). After the
+gateway refuses three tokens in a row it stops asking (`degraded`): channels
+it already has keep streaming, and `setUser()`, a new channel or
+`ws.reconnect()` try again. If the connection drops while degraded, the
+client goes back to `reconnecting` and tries again with backoff. Handlers that throw are reported with
+`console.error` and don't affect other handlers.
+
+### Options
+
+| Option | Default | |
+| --- | --- | --- |
+| `env` | `"prod"` | `prod` and `staging` use `wss://ws.odin.fun/ws`; `dev` and `local` use `wss://ws-dev.odin.fun/ws`, which only admits odin.fun and `localhost:5173` / `localhost:4173` origins today. `legacy` throws `OdinWsError` (`unsupported_env`). |
+| `WebSocket` | the global `WebSocket` | Browsers and Node 22+ have one. On Node 20, pass one (for example from the `ws` package); without one the constructor throws `OdinWsError` (`no_websocket`). |
+| `getToken` | anonymous `POST /ws/token` | Where anonymous tokens come from, for example your server. `setUser()` overrides it while a user is set. |
+
+`OdinApi.getWsToken(channels)` (in `odin-connect/api`) is the anonymous
+token request, if you need it yourself.
+
 ## Utilities
 
 OdinConnect exports utility functions under `OdinUtils`:
@@ -1356,6 +1495,12 @@ import type {
 `odin-connect/api`. `odin-connect/api` also exports the model types (`OdinToken`, `OdinUser`,
 `OdinCommunity`, …) and `OdinPagination`, `OdinSort`,
 `OdinPaginatedResponse`, so a read-only app needs only that entry.
+
+`odin-connect/ws` exports `OdinWs`, `OdinWsError`, `odinChannels` and its
+types: `OdinWsOptions`, `OdinWsState`, `OdinWsDenial`, `OdinWsMessage` and the
+payload types (`OdinWsTrade`, `OdinWsTokenRow`, `OdinWsComment`,
+`OdinWsBalance`, `OdinWsBtcPrice`, …). `OdinWsToken` (the websocket token
+`getWsToken` returns) is a type export of all three entries.
 
 ## Demo
 

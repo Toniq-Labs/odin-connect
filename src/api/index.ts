@@ -13,6 +13,11 @@ export type {
 export { OdinApiError } from "./api-error";
 export type { OdinCommunitiesReader } from "./communities";
 export type { OdinEnv } from "../core/constants";
+export type {
+  WsToken as OdinWsToken,
+  WsTokenDenial as OdinWsTokenDenial,
+  WsTokenDenialCode as OdinWsTokenDenialCode,
+} from "../core/models/ws";
 export type { User as OdinUser } from "../core/models/user";
 export type { Balance as OdinBalance } from "../core/models/balance";
 export type {

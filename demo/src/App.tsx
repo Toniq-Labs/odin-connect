@@ -13,6 +13,7 @@ import { CreateToken } from "./features/CreateToken";
 import { Canister } from "./features/Canister";
 import { IcrcApprove } from "./features/IcrcApprove";
 import { Examples } from "./features/Examples";
+import { LiveData } from "./features/LiveData";
 import { LanguageSelect } from "./ui/LanguageSelect";
 import { ModeSelect } from "./ui/ModeSelect";
 import { RequestResult } from "./ui/RequestResult";
@@ -37,6 +38,10 @@ function App() {
         <section>
           <h1>Canister</h1>
           <Canister />
+        </section>
+        <section>
+          <h1>Live Data (odin-connect/ws)</h1>
+          <LiveData />
         </section>
         <section>
           <h1>Balances</h1>

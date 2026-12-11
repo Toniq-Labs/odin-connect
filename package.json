@@ -18,6 +18,12 @@
         "types": "./dist/api/index.d.ts",
         "default": "./dist/api/index.js"
       }
+    },
+    "./ws": {
+      "import": {
+        "types": "./dist/ws/index.d.ts",
+        "default": "./dist/ws/index.js"
+      }
     }
   },
   "sideEffects": false,
