@@ -19,6 +19,7 @@ import {
   watchPopupClosed,
 } from "./canister";
 import { SessionStorage } from "./storage";
+import { SDK_VERSION, warnIfSdkOutdated } from "./sdk-version";
 import {
   ed25519SessionKey,
   generateP256SessionKey,
@@ -352,6 +353,7 @@ export class Connect {
   private createUrl(path: string, requestId: string = createRequestId()) {
     const url = new URL(`${this.origin}/${path}`);
     url.searchParams.append("v", PROTOCOL_VERSION);
+    url.searchParams.append("sdk_v", SDK_VERSION);
     url.searchParams.append("request_id", requestId);
     if (this._appInfo?.name) {
       url.searchParams.append("app_name", this._appInfo.name);
@@ -827,6 +829,7 @@ export class Connect {
             // answered: the popup closing now (it does) is not a rejection,
             // also while the answer is being verified
             stopWatching();
+            warnIfSdkOutdated(event.data.sdk_outdated);
             if (event.data.message === "rejected") {
               dropKey();
               const reason = readRejectReason(event.data.detail);
@@ -1018,6 +1021,7 @@ export class Connect {
       throw new Error("Unexpected OdinConnect redirect result");
     }
     const { result, pending } = consumed;
+    warnIfSdkOutdated(result.sdk_outdated);
     const extra =
       pending.returnState !== undefined
         ? { returnState: pending.returnState }

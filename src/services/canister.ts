@@ -17,6 +17,7 @@ import {
   StateStore,
 } from "./state";
 import { WindowClient } from "./window";
+import { SDK_VERSION, warnIfSdkOutdated } from "./sdk-version";
 
 export interface SellOptions extends RedirectCallOptions {
   principal: string;
@@ -287,6 +288,7 @@ export class OdinCanisterClient {
   private createUrl(path: string, requestId: string = createRequestId()) {
     const url = new URL(`${this.origin}/${path}`);
     url.searchParams.append("v", PROTOCOL_VERSION);
+    url.searchParams.append("sdk_v", SDK_VERSION);
     url.searchParams.append("request_id", requestId);
     if (this._appInfo?.name) {
       url.searchParams.append("app_name", this._appInfo.name);
@@ -373,14 +375,19 @@ export class OdinCanisterClient {
     }
     return quiet(
       new Promise<boolean>((resolve, reject) => {
+        let opened: Window | null = null;
         let stopWatching = () => {};
         const handleMessage = (event: MessageEvent) => {
           if (
             event.origin === this.origin &&
+            // only this action's popup: another action's popup (or any other
+            // Odin window) posting the same path is not this request's answer
+            event.source === opened &&
             event.data?.path === "/" + odinPath
           ) {
             window.removeEventListener("message", handleMessage);
             stopWatching();
+            warnIfSdkOutdated(event.data.sdk_outdated);
             const outcome = actionOutcome(
               action,
               event.data.message,
@@ -398,7 +405,7 @@ export class OdinCanisterClient {
             }
           }
         };
-        const opened = this._window.open(url);
+        opened = this._window.open(url);
         if (!opened || opened.closed || typeof opened.closed === "undefined") {
           reject(
             this.fail(
