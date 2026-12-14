@@ -134,6 +134,7 @@ describe("Connect redirect mode", () => {
     void connect.connect({ requires_api: true });
     const url = navigatedUrl(navigate);
     expect(url.searchParams.get("v")).toBe("2");
+    expect(url.searchParams.get("sdk_v")).toBe("9.9.9-test");
     expect(url.searchParams.get("request_id")).toBe(
       url.searchParams.get("state")
     );
@@ -793,6 +794,7 @@ describe("Action redirect mode", () => {
     });
     const url = navigatedUrl(navigate);
     expect(url.searchParams.get("v")).toBe("2");
+    expect(url.searchParams.get("sdk_v")).toBe("9.9.9-test");
     expect(url.searchParams.get("request_id")).toBe(
       url.searchParams.get("state")
     );

@@ -613,6 +613,7 @@ leaves `error` unset. Popup promises still reject with the 1.6.0 text
 | `unsupported_identity` | The user's wallet cannot sign the identity proof. |
 | `no_action` | Odin has no authorize page for this action. |
 | `session_revoked` | The user is logged out on odin.fun, so the action cannot run. The SDK logs the user out too (`state.user` becomes `null`, `state.logoutReason` is `"revoked"`); the request stays `"rejected"`. Show the logout notice (from `logoutReason`), not an action error, and don't retry the action: it needs a new connect. A 1.6.0-style popup promise still rejects with the action's failure text, so check `request.error` before showing it. |
+| `sdk_unsupported` | This app's odin-connect version is below the minimum Odin supports, so Odin refused the request. Upgrade with `npm install odin-connect@latest`. |
 | `popup_closed` | Set by the SDK, popup mode only: the popup was closed without an answer (checked every 500 ms, then a 1.5 s grace period for an answer posted just before the close). |
 | `navigated_back` | Set by the SDK, redirect mode only: the user pressed Back on Odin and the browser restored the app page from its back-forward cache without a result. |
 
@@ -624,6 +625,28 @@ popup closed: an answer arriving in that time is handled as usual (a connect
 is still fully verified). An answer after the grace period is ignored.
 
 Odin may add codes; treat an unknown one as a plain rejection.
+
+#### SDK version check
+
+Every authorize URL carries the SDK version as `sdk_v` (for example
+`sdk_v=2.3.0`), so Odin can tell which odin-connect release opened it.
+
+- **Behind the recommended version:** the request works as usual. Odin adds
+  a hint to its answer and the SDK logs one `console.warn` per page load,
+  for you, not your users:
+  `[odin-connect] This app uses odin-connect 2.3.0; the latest is 2.4.0. ...`
+  If a later answer adds a minimum supported version, the SDK logs once
+  more, naming it.
+- **Below the minimum supported version:** Odin shows its users a "no longer
+  supported" screen instead of the approve screen. If the user taps "Back
+  to app" there, the request settles as `"rejected"` with
+  `request.error === "sdk_unsupported"`. If they close the popup instead,
+  `error` is `"popup_closed"` (popup mode); if they press Back, it is
+  `"navigated_back"` (redirect mode). Don't rely on `sdk_unsupported` alone
+  to detect an outdated SDK.
+
+Either way, upgrade with `npm install odin-connect@latest`. Nothing in your
+code needs to handle the warning.
 
 ### Session persistence
 

@@ -100,6 +100,8 @@ export interface RedirectResult {
   /** Extra result data (e.g. `{ block_index }` for icrc_approve). */
   detail?: unknown;
   state: string;
+  /** Odin's hint that this SDK is outdated (see `warnIfSdkOutdated`). */
+  sdk_outdated?: unknown;
 }
 
 export class PendingRedirectStorage {

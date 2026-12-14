@@ -5,12 +5,13 @@ import { WindowClient } from "./window";
 import { AppInitOptions } from "./connect";
 
 const ORIGIN = "https://odin.fun";
+const POPUP = { closed: false } as Window;
 
 function makeClient(openSpy: (url: URL) => void) {
   const windowClient = {
     open: vi.fn((url: URL) => {
       openSpy(url);
-      return { closed: false } as Window;
+      return POPUP;
     }),
   } as unknown as WindowClient;
 
@@ -29,6 +30,7 @@ async function resolveCreateToken(path: string) {
   window.dispatchEvent(
     new MessageEvent("message", {
       origin: ORIGIN,
+      source: POPUP,
       data: { path: "/" + path, message: "tokenCreated" },
     })
   );
