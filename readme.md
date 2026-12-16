@@ -628,13 +628,14 @@ Odin may add codes; treat an unknown one as a plain rejection.
 
 #### SDK version check
 
-Every authorize URL carries the SDK version as `sdk_v` (for example
-`sdk_v=2.3.0`), so Odin can tell which odin-connect release opened it.
+Since 2.4.0, every authorize URL carries the SDK version as `sdk_v` (for
+example `sdk_v=2.4.0`), so Odin can tell which odin-connect release opened
+it.
 
 - **Behind the recommended version:** the request works as usual. Odin adds
   a hint to its answer and the SDK logs one `console.warn` per page load,
   for you, not your users:
-  `[odin-connect] This app uses odin-connect 2.3.0; the latest is 2.4.0. ...`
+  `[odin-connect] This app uses odin-connect 2.4.0; the latest is 2.5.0. ...`
   If a later answer adds a minimum supported version, the SDK logs once
   more, naming it.
 - **Below the minimum supported version:** Odin shows its users a "no longer
