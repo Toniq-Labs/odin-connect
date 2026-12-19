@@ -653,6 +653,7 @@ describe("authorize URLs carry v=2 and a request_id", () => {
       const ids = new Set<string>();
       for (const url of urls) {
         expect(url.searchParams.get("v")).toBe("2");
+        expect(url.searchParams.get("sdk_v")).toBe("9.9.9-test");
         const id = url.searchParams.get("request_id")!;
         expect(id).toMatch(REQUEST_ID);
         ids.add(id);

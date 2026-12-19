@@ -114,6 +114,8 @@ export type OdinRequestState = {
  * - `session_revoked`: the user is logged out on odin.fun, so the action
  *   cannot run. The SDK then logs the user out too (`state.user` becomes
  *   null, `state.logoutReason` `"revoked"`); the request stays rejected.
+ * - `sdk_unsupported`: this odin-connect version (`sdk_v`) is below the
+ *   minimum Odin supports, so Odin refused the request. Upgrade the SDK.
  *
  * Set by the SDK itself:
  * - `popup_closed` (popup mode): the popup was closed without an answer.
@@ -129,6 +131,7 @@ export type OdinRejectReason =
   | "unsupported_identity"
   | "no_action"
   | "session_revoked"
+  | "sdk_unsupported"
   | "popup_closed"
   | "navigated_back";
 

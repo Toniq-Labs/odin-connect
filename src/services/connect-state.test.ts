@@ -534,6 +534,61 @@ describe("popup actions → state", () => {
       status: "pending",
     });
   });
+
+  it("ignores an action answer from another window (e.g. another action's popup)", async () => {
+    const connect = await readyConnect();
+    openSpy();
+    const promise = connect.odin.buy({
+      principal: "p",
+      token: "t",
+      btcAmount: 1n,
+    });
+    const other = { closed: false } as Window;
+    answer(connect, "/authorize/buy", "rejected", undefined, {
+      source: other,
+    });
+    expect(connect.state.request?.status).toBe("pending");
+    answer(connect, "/authorize/buy", "purchased");
+    await expect(promise).resolves.toBe(true);
+    expect(connect.state.request?.status).toBe("success");
+  });
+
+  it("two popups for the same action: each answer settles only its own promise", async () => {
+    const connect = await readyConnect();
+    const popupA = { closed: false } as Window;
+    const popupB = { closed: false } as Window;
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValueOnce(popupA)
+      .mockReturnValueOnce(popupB);
+    const params = { principal: "p", token: "t", btcAmount: 1n };
+    let aSettled = false;
+    const a = connect.odin.buy(params);
+    a.then(
+      () => (aSettled = true),
+      () => (aSettled = true)
+    );
+    const b = connect.odin.buy(params);
+    expect(open).toHaveBeenCalledTimes(2);
+    const bId = connect.state.request?.id;
+
+    // B's popup answers: only B's listener takes it
+    answer(connect, "/authorize/buy", "purchased", undefined, {
+      source: popupB,
+    });
+    await expect(b).resolves.toBe(true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(aSettled).toBe(false);
+    expect(connect.state.request).toMatchObject({ id: bId, status: "success" });
+
+    // A's popup answers later: A's listener still hears it
+    answer(connect, "/authorize/buy", "rejected", undefined, {
+      source: popupA,
+    });
+    await expect(a).rejects.toThrow();
+    // A is stale: its settle does not touch the latest request
+    expect(connect.state.request).toMatchObject({ id: bId, status: "success" });
+  });
 });
 
 describe("no secrets in state.request", () => {

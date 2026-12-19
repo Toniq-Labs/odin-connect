@@ -1,4 +1,5 @@
 import { defineConfig } from "tsup";
+import { version } from "./package.json";
 
 export default defineConfig({
   entry: {
@@ -25,4 +26,6 @@ export default defineConfig({
     "@dfinity/principal",
   ],
   outDir: "dist",
+  // sent as `sdk_v` on authorize URLs (src/services/sdk-version.ts)
+  define: { __ODIN_CONNECT_VERSION__: JSON.stringify(version) },
 });
