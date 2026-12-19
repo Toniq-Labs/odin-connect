@@ -44,3 +44,17 @@ export const IMAGE_CDN_ENV: Record<Environment, string> = {
 };
 
 export type OdinEnv = Environment;
+
+/**
+ * odin-ws gateway URL per frontend env, for `odin-connect/ws`. `null` where
+ * there is no gateway the SDK supports (`legacy`). One row per `Environment`.
+ * The dev gateway only admits allowlisted origins (odin.fun hosts and
+ * `localhost:5173` / `localhost:4173`).
+ */
+export const WS_GATEWAY_ENV: Record<Environment, string | null> = {
+  dev: "wss://ws-dev.odin.fun/ws",
+  prod: "wss://ws.odin.fun/ws",
+  local: "wss://ws-dev.odin.fun/ws",
+  legacy: null,
+  staging: "wss://ws.odin.fun/ws",
+};

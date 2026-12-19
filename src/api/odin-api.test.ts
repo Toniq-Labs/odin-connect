@@ -133,3 +133,61 @@ describe("odinConnect.api (OdinApiClient) in 2.x", () => {
     expect(options.headers?.Authorization).toBe("Bearer jwt");
   });
 });
+
+describe("getWsToken", () => {
+  const response = {
+    token: "jwt.ws",
+    expires_at: "2026-12-03T00:05:00.000Z",
+    granted: ["odin.2jjj.token-trades"],
+    denied: [
+      { channel: "odin.p.user-balances", code: "UNAUTHORIZED", message: "Log in" },
+    ],
+  };
+
+  it("asks anonymously from OdinApi and maps the response", async () => {
+    const api = new OdinApi({ env: "dev" });
+    const post = vi.spyOn(api["_httpClient"], "post").mockResolvedValue(response);
+    const token = await api.getWsToken(["odin.2jjj.token-trades", "odin.p.user-balances"]);
+    expect(post).toHaveBeenCalledWith(
+      "https://api.odin.fun/dev/ws/token",
+      { channels: ["odin.2jjj.token-trades", "odin.p.user-balances"] },
+      undefined
+    );
+    expect(token).toEqual({
+      token: "jwt.ws",
+      expiresAt: new Date("2026-12-03T00:05:00.000Z"),
+      granted: ["odin.2jjj.token-trades"],
+      denied: response.denied,
+    });
+  });
+
+  it("sends the user's key from OdinApiClient", async () => {
+    const api = new OdinApiClient("prod");
+    api.apiKey = "jwt";
+    const post = vi.spyOn(api["_httpClient"], "post").mockResolvedValue(response);
+    await api.getWsToken(["odin.p.user-balances"]);
+    expect(post.mock.calls[0][2]).toEqual({ headers: { Authorization: "Bearer jwt" } });
+  });
+
+  it("throws OdinApiError, also from OdinApiClient", async () => {
+    const api = new OdinApiClient("prod");
+    vi.spyOn(api["_httpClient"], "post").mockRejectedValue(notFound());
+    const err = await api.getWsToken(["x"]).catch((e) => e);
+    expect(err).toBeInstanceOf(OdinApiError);
+    expect(err.status).toBe(404);
+  });
+
+  it("rejects a response without a usable expiry", async () => {
+    const api = new OdinApi();
+    vi.spyOn(api["_httpClient"], "post").mockResolvedValue({ ...response, expires_at: "soon" });
+    await expect(api.getWsToken(["x"])).rejects.toBeInstanceOf(OdinApiError);
+  });
+
+  it("wraps an error from an unexpected response in OdinApiError", async () => {
+    const api = new OdinApi();
+    vi.spyOn(api["_httpClient"], "post").mockResolvedValue(null);
+    const err = await api.getWsToken(["x"]).catch((e) => e);
+    expect(err).toBeInstanceOf(OdinApiError);
+    expect(err.cause).toBeInstanceOf(TypeError);
+  });
+});
