@@ -302,7 +302,13 @@ double effects are safe (odin-api is asked once).
   automatically on a logout; show a sign-in button.
 - Action statuses are only a UI signal: before moving value (e.g. a step
   that spends an ICRC-2 allowance), confirm on-chain (`icrc2_allowance`,
-  balances). Never treat `"success"` as proof.
+  balances). Never treat `"success"` as proof: it is a message received in
+  the user's browser. Before the app gives out anything of value (goods,
+  credit, access), its backend must check the transaction itself (token,
+  amount, sender, recipient) and count each one only once. It must not accept
+  the browser's word that a payment succeeded. If the app does that today,
+  flag it in your report; see the readme's "`success` is not proof of
+  payment".
 
 ## Step 7 — Verify
 

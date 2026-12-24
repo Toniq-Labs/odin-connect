@@ -595,6 +595,22 @@ declines (or closes the popup, see below), and `"failed"` otherwise (popup block
 work as in 1.6.0: popup mode resolves `true` or rejects; redirect mode never
 settles.
 
+#### `success` is not proof of payment
+
+> [!IMPORTANT]
+> An action's `"success"` (and a promise that resolves `true`) is only a signal
+> for your UI. It is a message received in the user's browser, and users
+> control their own browser, so your backend can't rely on it.
+>
+> Before you give out anything of value (goods, credit, access), your backend
+> must check the transaction itself: the token, the amount, the sender and the
+> recipient. It must also count each transaction only once. Never accept the
+> browser's word that a payment succeeded.
+
+The SDK has no ready-made check for this yet, and a transfer's result carries
+no transaction id. If your backend can't confirm a transaction, don't
+give out anything for it automatically.
+
 #### Rejection reasons
 
 When Odin cannot offer the request, its error screen has a "Back to app"
@@ -967,6 +983,8 @@ const asBtc = btc ? Number(btc.balance) / 1e11 : 0;
 > See [General Notes](#general-notes) — all BTC amounts are in millisatoshis.
 
 ### Trading
+
+An action's `"success"` is only a signal for your UI: see [`success` is not proof of payment](#success-is-not-proof-of-payment).
 
 #### Buy tokens
 

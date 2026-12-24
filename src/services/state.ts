@@ -33,6 +33,10 @@ export type OdinActionDetail = {
 /**
  * - `"pending"`: started; the popup is open or the tab is on its way to Odin.
  * - `"success"`: Odin confirmed it (a connect also passed every verification).
+ *   For an action this is only a signal for the UI, not proof of payment: it
+ *   is a message received in the user's browser. Before giving out anything
+ *   of value, your backend must check the transaction itself (token, amount,
+ *   sender, recipient) and count each one only once.
  * - `"rejected"`: the user declined in the Odin page, went back to the app
  *   from an Odin error screen, or closed the popup without answering (then
  *   `error` holds an `OdinRejectReason`).
