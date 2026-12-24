@@ -141,7 +141,10 @@ export class OdinApi {
     return `${IMAGE_CDN_ENV[this._env]}/user/${principal}`;
   }
 
-  getBalances(principal: string, pagination: Pagination) {
+  getBalances(
+    principal: string,
+    pagination: Pagination
+  ): Promise<ReadonlyArray<Balance>> {
     return this.read(async () => {
       const response = await this._httpClient.get<{
         data: ReadonlyArray<Balance>;
@@ -172,7 +175,7 @@ export class OdinApi {
     pagination: Pagination,
     sort: Sort<TokenSortableFields> = { field: "marketcap", direction: "desc" },
     filters: Partial<TokenFilterFields> = {}
-  ) {
+  ): Promise<PaginatedResponse<Token>> {
     return this.read(
       async () =>
         castPage(
@@ -202,7 +205,10 @@ export class OdinApi {
     );
   }
 
-  getUserActivity(principal: string, pagination: Pagination) {
+  getUserActivity(
+    principal: string,
+    pagination: Pagination
+  ): Promise<PaginatedResponse<Activity>> {
     return this.read(
       async () =>
         castPage(
@@ -266,7 +272,10 @@ export class OdinApi {
     }, "Failed to load achievements");
   }
 
-  getUserTransactions(principal: string, pagination: Pagination) {
+  getUserTransactions(
+    principal: string,
+    pagination: Pagination
+  ): Promise<PaginatedResponse<Transaction>> {
     return this.read(
       async () =>
         castPage(
@@ -284,7 +293,10 @@ export class OdinApi {
     );
   }
 
-  getUserCreatedTokens(principal: string, pagination: Pagination) {
+  getUserCreatedTokens(
+    principal: string,
+    pagination: Pagination
+  ): Promise<PaginatedResponse<Token>> {
     return this.read(
       async () =>
         castPage(
