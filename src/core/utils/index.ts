@@ -17,38 +17,55 @@ export function buildTokenImageUrl(
   return `${IMAGE_CDN_ENV[env]}/token/${tokenId}`;
 }
 
+/** Plain decimal text, optionally with an exponent: `1.5`, `.5`, `-2`, `5e-7`. */
+const DECIMAL_TEXT = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i;
+
+/**
+ * Longest result, in digits, `convertToOdinAmount` builds. Far above any real
+ * amount (`Number.MAX_VALUE` has 309 integer digits); it stops text such as
+ * `"1e999999999"` from allocating a huge string.
+ */
+const MAX_AMOUNT_DIGITS = 1000;
+
+/**
+ * Convert a decimal amount to its on-chain bigint representation. Decimal
+ * places the token doesn't have are cut off, not rounded.
+ *
+ * Never throws: anything that isn't plain decimal text
+ * (`"abc"`, `"0x10"`, `Infinity`) or is absurdly large returns `0n`.
+ * @param numberStr Amount as a number or decimal text; exponent form (`5e-7`) works too.
+ * @param token Token the amount is in; defaults to 3 decimals and divisibility 8 (BTC, ODIN tokens).
+ */
 export function convertToOdinAmount(
   numberStr: string | number,
   token: Pick<BaseToken, "decimals" | "divisibility"> = {
     decimals: 3,
     divisibility: 8,
   }
-) {
-  const places = token.decimals + token.divisibility;
-  // Cast input to String and Remove any whitespace
-  numberStr =
-    typeof numberStr === "string" ? numberStr.trim() : String(numberStr);
-
-  if (isNaN(+numberStr)) {
-    return 0n;
+): bigint {
+  let text: string;
+  let places: number;
+  try {
+    text = String(numberStr).trim();
+    // A missing or negative number of places counts as none
+    places = Math.max(0, token.decimals + token.divisibility || 0);
+  } catch {
+    return 0n; // untyped callers: a null token, an object without a text form
   }
 
-  // Split the number into integer and decimal parts
-  let [integerPart, decimalPart = ""] = numberStr.split(".");
+  const match = DECIMAL_TEXT.exec(text);
+  if (!match) return 0n;
 
-  // Truncate decimal part to 11 places
-  decimalPart = decimalPart.slice(0, places);
+  const [, sign, integerText, decimalPart = "", exponent = "0"] = match;
+  const integerPart = integerText.replace(/^0+/, "");
+  const digits = integerPart + decimalPart;
 
-  // Pad with zeros if decimal part is shorter than 11 digits
-  decimalPart = decimalPart.padEnd(places, "0");
+  // Moving the decimal point right by the exponent and the token's places
+  // leaves this many digits in front of it; the rest is cut off.
+  const length = integerPart.length + Number(exponent) + places;
+  if (length <= 0 || length > MAX_AMOUNT_DIGITS) return 0n;
 
-  // Combine integer and decimal parts, removing any leading zeros from integer part
-  // but preserving a single zero if the integer part is only zero
-  integerPart = integerPart.replace(/^0+(?=\d)/, "");
-  if (integerPart === "") integerPart = "0";
+  const amount = BigInt(digits.slice(0, length).padEnd(length, "0"));
 
-  // Combine parts and convert to BigInt
-  const result = BigInt(integerPart + decimalPart);
-
-  return result;
+  return sign === "-" ? -amount : amount;
 }
