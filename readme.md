@@ -821,8 +821,9 @@ async function getOdinPrincipal(token: string): Promise<string | null> {
   outlive `exp` (Unix seconds).
 - Treat the token like a password: odin-api accepts it as the user. Don't log
   or store it.
-- `odinConnect.api.apiKey` is
-  [deprecated](#odinconnectapi-deprecations) for everything else.
+- `odinConnect.api.apiKey` is [deprecated](#odinconnectapi-deprecations):
+  don't use it for anything else. It leaves the public type in 3.0, for this
+  use too, and nothing replaces it for this use yet.
 
 `ODIN_API` for each `env` is in [Environments](#environments).
 

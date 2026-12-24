@@ -358,7 +358,7 @@ results from Step 7 (and what could not be tested, e.g. no wallet device).
 | `OdinConnectVerificationError` | Popup connect rejection when verification fails. |
 | `isInAppBrowser()` | The detection `"auto"` uses. |
 | `OdinApiError` | Thrown by failed odin-api calls: `name: "OdinApiError"`, the API's `message`, `status` when a response came back, `cause`. On `odin.api`, plain reads still throw the axios error until 3.0. |
-| `odin.api.apiKey` / `onUnauthorized` / `verifyConnect()` / `checkConnectSession()` / `BASE_URL` / `ENV` | Deprecated (internal to `OdinConnect`), removed from the public type in 3.0. Use `state.user` and `ConnectedUser`; `env` instead of `ENV`. One exception: `apiKey` may be sent to the app's own backend to verify a login (readme, "Logins with `requires_api`"). |
+| `odin.api.apiKey` / `onUnauthorized` / `verifyConnect()` / `checkConnectSession()` / `BASE_URL` / `ENV` | Deprecated (internal to `OdinConnect`), removed from the public type in 3.0. Use `state.user` and `ConnectedUser`; `env` instead of `ENV`. One exception until then: `apiKey` may be sent to the app's own backend to verify a login (readme, "Logins with `requires_api`"); nothing replaces it for this use yet. |
 | `new OdinApi({ env? })` from `odin-connect/api` | Read-only client for reads without login or `OdinConnect` (server, SSR, scripts). Same reads as `odin.api`, read-only `communities`, no API key; always throws `OdinApiError`. |
 
 ## Upgrading from 2.0 to 2.1
