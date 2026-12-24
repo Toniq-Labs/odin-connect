@@ -15,6 +15,13 @@ import { BASE_URL_ENV, IMAGE_CDN_ENV } from "../core/constants";
 import { Environment } from "../core/models/environment";
 import { OdinCommunitiesClient, OdinCommunitiesReader } from "./communities";
 import { toApiError, toStrictApiError } from "./api-error";
+import {
+  castActivity,
+  castBalance,
+  castToken,
+  castTokenWithBalance,
+  castTransaction,
+} from "./casts";
 
 export type Pagination = {
   page: number;
@@ -32,6 +39,11 @@ export type PaginatedResponse<T> = {
   page: number;
   limit: number;
 };
+
+/** The page with every row passed through `cast`. */
+function castPage<T>(page: PaginatedResponse<T>, cast: (row: T) => T) {
+  return { ...page, data: page.data.map((row) => cast(row)) };
+}
 
 /** Identity proof signed by the Odin authorize page (see `/connect/verify`). */
 export type ConnectProof = {
@@ -138,7 +150,7 @@ export class OdinApi {
           ...pagination,
         },
       });
-      return response.data;
+      return response.data.map((row) => castBalance(row));
     }, "Failed to load balances");
   }
 
@@ -151,7 +163,8 @@ export class OdinApi {
           token_in: tokenId,
         },
       });
-      return response.data.find((b) => b.id === tokenId) ?? null;
+      const balance = response.data.find((b) => b.id === tokenId);
+      return balance ? castBalance(balance) : null;
     }, "Failed to load balance");
   }
 
@@ -171,16 +184,19 @@ export class OdinApi {
     // deprecated name must never reach it.
     const field = sort.field === "holders_count" ? "holder_count" : sort.field;
     return this.read(
-      () =>
-        this._httpClient.get<PaginatedResponse<Token>>(
-          `${this._baseUrl}/tokens`,
-          {
-            params: {
-              ...pagination,
-              sort: `${field}:${sort.direction}`,
-              ...filters,
-            },
-          }
+      async () =>
+        castPage(
+          await this._httpClient.get<PaginatedResponse<Token>>(
+            `${this._baseUrl}/tokens`,
+            {
+              params: {
+                ...pagination,
+                sort: `${field}:${sort.direction}`,
+                ...filters,
+              },
+            }
+          ),
+          castToken
         ),
       "Failed to load tokens"
     );
@@ -188,21 +204,27 @@ export class OdinApi {
 
   getToken(id: string) {
     return this.read(
-      () => this._httpClient.get<Token>(`${this._baseUrl}/token/${id}`),
+      async () =>
+        castToken(
+          await this._httpClient.get<Token>(`${this._baseUrl}/token/${id}`)
+        ),
       "Failed to load token"
     );
   }
 
   getUserActivity(principal: string, pagination: Pagination) {
     return this.read(
-      () =>
-        this._httpClient.get<PaginatedResponse<Activity>>(
-          `${this._baseUrl}/user/${principal}/activity`,
-          {
-            params: {
-              ...pagination,
-            },
-          }
+      async () =>
+        castPage(
+          await this._httpClient.get<PaginatedResponse<Activity>>(
+            `${this._baseUrl}/user/${principal}/activity`,
+            {
+              params: {
+                ...pagination,
+              },
+            }
+          ),
+          castActivity
         ),
       "Failed to load activity"
     );
@@ -223,13 +245,7 @@ export class OdinApi {
         },
       });
 
-      return {
-        ...response,
-        data: response.data.map((item) => ({
-          ...item,
-          balance: BigInt(item.balance), // Cast balance to BigInt always
-        })),
-      };
+      return castPage(response, castTokenWithBalance);
     }, "Failed to load user tokens");
   }
 
@@ -243,13 +259,7 @@ export class OdinApi {
         },
       });
 
-      return {
-        ...response,
-        data: response.data.map((item) => ({
-          ...item,
-          balance: BigInt(item.balance), // Cast balance to BigInt always
-        })),
-      };
+      return castPage(response, castTokenWithBalance);
     }, "Failed to load user liquidity");
   }
 
@@ -268,14 +278,17 @@ export class OdinApi {
 
   getUserTransactions(principal: string, pagination: Pagination) {
     return this.read(
-      () =>
-        this._httpClient.get<PaginatedResponse<Transaction>>(
-          `${this._baseUrl}/user/${principal}/transactions`,
-          {
-            params: {
-              ...pagination,
-            },
-          }
+      async () =>
+        castPage(
+          await this._httpClient.get<PaginatedResponse<Transaction>>(
+            `${this._baseUrl}/user/${principal}/transactions`,
+            {
+              params: {
+                ...pagination,
+              },
+            }
+          ),
+          castTransaction
         ),
       "Failed to load transactions"
     );
@@ -283,14 +296,17 @@ export class OdinApi {
 
   getUserCreatedTokens(principal: string, pagination: Pagination) {
     return this.read(
-      () =>
-        this._httpClient.get<PaginatedResponse<Token>>(
-          `${this._baseUrl}/user/${principal}/created`,
-          {
-            params: {
-              ...pagination,
-            },
-          }
+      async () =>
+        castPage(
+          await this._httpClient.get<PaginatedResponse<Token>>(
+            `${this._baseUrl}/user/${principal}/created`,
+            {
+              params: {
+                ...pagination,
+              },
+            }
+          ),
+          castToken
         ),
       "Failed to load created tokens"
     );
@@ -378,7 +394,10 @@ export class OdinApiClient extends OdinApi {
       throw new Error("API key is not set");
     }
     try {
-      return await this._httpClient.post<{ data: Token }, { image: File }>(
+      const result = await this._httpClient.post<
+        { data: Token },
+        { image: File }
+      >(
         `${this._baseUrl}/token/${tokenId}/image`,
         { image },
         {
@@ -388,6 +407,7 @@ export class OdinApiClient extends OdinApi {
           },
         }
       );
+      return result.data ? { ...result, data: castToken(result.data) } : result;
     } catch (error) {
       throw toApiError(error, "Image update failed");
     }

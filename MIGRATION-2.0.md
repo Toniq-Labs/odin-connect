@@ -456,3 +456,11 @@ to. Do these checks:
    (`grep -rn "holders_count" --exclude-dir=node_modules .`). The old name is
    deprecated and leaves the type in 3.0. Up to 2.3.0 the API ignored it, so
    the list order changes to the one the code asked for.
+2. Reads now return every field typed `bigint` as a `bigint` (`balance`,
+   `marketcap`, `volume`, `amount_btc`, …). Up to 2.3.0 a small value arrived
+   as a `number`. Find code that relied on that: casts such as
+   `balance as unknown as number`, `typeof x === "number"`, `===` with a
+   number, `Math.*`, arithmetic with numbers, and `JSON.stringify` of a result
+   (it throws on a `bigint`). Compare with `5000n`, or convert with
+   `Number(x)` for display and `String(x)` for JSON. Code that already wraps
+   the value in `BigInt(x)` or `Number(x)` needs no change.

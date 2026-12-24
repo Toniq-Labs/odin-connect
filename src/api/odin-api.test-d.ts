@@ -1,4 +1,5 @@
 import { OdinApi } from "./api";
+import { bigIntCaster } from "../core/utils/bigint";
 
 // Type-checked by vitest (`typecheck` in vitest.config.ts): an unused
 // `@ts-expect-error` fails the run, so widening `OdinApi` breaks this file.
@@ -25,6 +26,15 @@ describe("OdinApi types", () => {
     void api.getTokens(page, { field: "holder_counts", direction: "desc" });
   });
 
+  it("returns a user's tokens and liquidity as arrays apps can sort in place", () => {
+    type Rows<K extends "getUserTokens" | "getUserLiquidity"> = Awaited<
+      ReturnType<OdinApi[K]>
+    >["data"];
+    expectTypeOf<Rows<"getUserTokens">[number]["balance"]>().toEqualTypeOf<bigint>();
+    expectTypeOf<Rows<"getUserTokens">>().toHaveProperty("push");
+    expectTypeOf<Rows<"getUserLiquidity">>().toHaveProperty("push");
+  });
+
   it("has no role_in filter on communities", () => {
     const api = new OdinApi();
     void api.communities.getCommunities({ page: 1, limit: 10 }, undefined, {
@@ -34,5 +44,17 @@ describe("OdinApi types", () => {
       // @ts-expect-error role_in needs a logged-in user
       role_in: ["owner"],
     });
+  });
+});
+
+describe("bigIntCaster", () => {
+  type Row = { a: bigint; b?: bigint | null; c: number };
+
+  it("needs every bigint field, and only those", () => {
+    void bigIntCaster<Row>({ a: true, b: true });
+    // @ts-expect-error b is missing
+    void bigIntCaster<Row>({ a: true });
+    // @ts-expect-error c is a number
+    void bigIntCaster<Row>({ a: true, b: true, c: true });
   });
 });

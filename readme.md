@@ -156,7 +156,7 @@ resolves `true`.
 
 ### API Request Flow
 
-API calls go through the HttpClient, which automatically handles BigInt deserialization for fields like `marketcap`, `volume`, and `balance`:
+API calls go through the HttpClient, which parses large numbers without losing digits. Fields typed `bigint`, like `marketcap`, `volume` and `balance`, are then always returned as `bigint`:
 
 ```mermaid
 flowchart LR
@@ -918,6 +918,12 @@ throw a plain `Error`. See
 - **Sort tokens with `holder_count`.** `holders_count` is deprecated and will
   be removed in 3.0. Up to 2.3.0 it was sent as is and the API ignored it, so
   the tokens came back in another order; now it is sent as `holder_count`.
+- **Amounts are always `bigint`, as the types say.** Up to 2.3.0, reads
+  (balances, tokens, liquidity, activity) returned a small amount as a
+  `number` and only a very large one as a `bigint`. Code that relied on the
+  `number` must change: use `5000n` in comparisons with `===`, convert with
+  `Number(amount)` before mixing it with numbers or calling `Math.*`, and
+  convert it before `JSON.stringify`, which throws on a `bigint`.
 
 ## Connected User Operations
 
@@ -1412,4 +1418,4 @@ Bootstrap a new app with [odin-app-template](https://github.com/Toniq-Labs/odin-
 - All trading actions (buy, sell, transfer, swap, liquidity) open a popup (or redirect) for user authorization; the outcome lands in `state.request`, and the popup-mode promise resolves `true` or rejects
 - API data methods return paginated results; pass `{ page, limit }` to control pagination
 - The SDK uses `postMessage` for secure cross-origin communication between your app and the Odin frontend popup
-- BigInt fields (balances, amounts, market caps) are automatically deserialized from JSON
+- Fields typed `bigint` (balances, amounts, market caps) are always `bigint`, whatever the size of the value; `null` stays `null`
