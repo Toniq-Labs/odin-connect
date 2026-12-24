@@ -16,6 +16,7 @@ A TypeScript SDK for integrating with the [Odin](https://odin.fun) decentralized
   - [Verified connect](#verified-connect)
   - [Wallet in-app browsers (redirect mode)](#wallet-in-app-browsers-redirect-mode)
 - [State and sessions](#state-and-sessions)
+- [Security: what your backend must check](#security-what-your-backend-must-check)
 - [Migrating to 2.0.0](#migrating-to-200)
   - [Upgrading from 2.0 to 2.1](#upgrading-from-20-to-21)
   - [Upgrading from 2.1 to 2.2](#upgrading-from-21-to-22)
@@ -305,6 +306,10 @@ never settles. Build on `subscribe()` / `state`; the `await` is there so
 existing popup code keeps working. Ignoring the promise never causes an
 unhandled rejection.
 
+If your backend logs users in, it must verify the login itself, never accept a
+principal sent by the browser: see
+[Security: what your backend must check](#security-what-your-backend-must-check).
+
 ### Getting a Delegation Identity
 
 If you need to make direct calls to ICP canisters, request a delegation:
@@ -333,8 +338,8 @@ the deprecated `restoreSession()` returns the user without it before that.
 
 ### Verified connect
 
-Since 2.0.0 a connect result is never taken on trust. A forged "connected as
-X" (devtools, a crafted URL fragment) is rejected:
+Since 2.0.0 the SDK verifies every new connect result before it sets
+`state.user`:
 
 1. Every connect generates a session key in your page (with or without
    `requires_delegation`) and sends **only its public key** to Odin
@@ -361,6 +366,13 @@ X" (devtools, a crafted URL fragment) is rejected:
 5. Only then is `state.user` set and the session persisted. With
    `requires_api`, the JWT comes from that API response; it never travels in
    a URL or `postMessage`.
+
+These checks cover new connect results only, not a session already stored in
+the browser. When the SDK restores one, it checks that its delegation (if any)
+has not expired, and with `requires_api` it asks odin-api from time to time
+whether the JWT is still accepted (see [Logout on odin.fun](#logout-on-odinfun)).
+Use `state.user` and `isSessionValid()` for your UI; a backend must
+[verify the login itself](#security-what-your-backend-must-check).
 
 The `sk` binding is what makes a leaked proof worthless. In redirect mode the
 proof travels in the return URL's fragment, where browser history, extensions,
@@ -748,6 +760,81 @@ const odinConnect = new OdinConnect({
 > - A P-256 session key lives in IndexedDB, next to the session in `localStorage`; clearing only one of them ends a session with a delegation.
 > - On a server (no `window`) the constructor does not touch the browser and `state` stays `"initializing"`.
 
+## Security: what your backend must check
+
+Users control their own browser, so your backend must treat everything the
+browser sends as a claim to check: who the user is, and what they paid.
+
+### Payments
+
+Confirm the transaction itself (token, amount, sender and recipient) before
+you give out anything of value, and count it only once: see
+[`success` is not proof of payment](#success-is-not-proof-of-payment).
+
+### Logins with `requires_api`
+
+Send the user's API key (a JWT) to your backend over HTTPS. Your backend asks
+odin-api who it belongs to and uses the `principal` from the reply. Never
+accept a principal sent by the browser.
+
+```typescript
+// Browser, once the user is connected with requires_api: true
+await fetch("/login", {
+  method: "POST",
+  headers: { Authorization: `Bearer ${odinConnect.api.apiKey}` },
+});
+```
+
+```typescript
+// Backend. Both values are your own settings, never taken from the request.
+const ODIN_API = "https://api.odin.fun/v2"; // API base URL of your `env`
+const APP_ORIGIN = "https://app.example.com"; // the origin your app runs on
+
+/** The user's principal, or null when the token is not valid for your app. */
+async function getOdinPrincipal(token: string): Promise<string | null> {
+  const url = new URL(`${ODIN_API}/connect/session`);
+  url.searchParams.set("audience", APP_ORIGIN);
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (response.status === 401) return null;
+  if (!response.ok) throw new Error(`Odin login check: ${response.status}`);
+  const session = (await response.json()) as { principal?: unknown };
+  if (typeof session.principal !== "string") {
+    throw new Error("Odin login check: unexpected reply");
+  }
+  return session.principal;
+}
+```
+
+- **Always pass your own origin as `audience`, set in the backend.** odin-api
+  refuses a token issued to another origin. If your backend took `audience`
+  from the request, a token the user gave to another app could be used to log
+  in to yours. Use the exact origin of the page that calls `connect()`
+  (scheme, host and port, no trailing slash).
+- **Log the user in only on a `200`.** A `401` means the token is invalid,
+  expired, issued to another origin, or the user logged out on odin.fun. After
+  any other answer, the login is not verified: refuse it, and let the user try
+  again.
+- The reply is `{ principal, username, aud, iat, exp }`. Requests are rate
+  limited, so check once at login, then use your own session. It should not
+  outlive `exp` (Unix seconds).
+- Treat the token like a password: odin-api accepts it as the user. Don't log
+  or store it.
+- `odinConnect.api.apiKey` is
+  [deprecated](#odinconnectapi-deprecations) for everything else.
+
+`ODIN_API` for each `env` is in [Environments](#environments).
+
+### Logins with `requires_delegation`
+
+Use [`odin-auth-verify`](https://www.npmjs.com/package/odin-auth-verify) 0.0.4
+or later in your backend (Node.js 22+). The browser signs a login message with
+`user.getIdentity()` and sends it with the delegation chain. `verifyOdinLogin()`
+checks both and returns the user's `principal`. It only accepts a delegation
+issued for your app's own canister (`appCanisterId`), so list that canister in
+`targets` when you connect. The package's page has the browser and server code.
+
 ## Migrating to 2.0.0
 
 > **Using a coding agent?** Point it at
@@ -984,7 +1071,8 @@ const asBtc = btc ? Number(btc.balance) / 1e11 : 0;
 
 ### Trading
 
-An action's `"success"` is only a signal for your UI: see [`success` is not proof of payment](#success-is-not-proof-of-payment).
+An action's `"success"` is only a signal for your UI: see [`success` is not proof of payment](#success-is-not-proof-of-payment)
+and [Security: what your backend must check](#security-what-your-backend-must-check).
 
 #### Buy tokens
 
@@ -1150,7 +1238,9 @@ public type in 3.0): `apiKey` (getter and setter), `onUnauthorized`,
 `verifyConnect()`, `checkConnectSession()`, `BASE_URL` and `ENV`. They are
 internal to `OdinConnect`. In particular, don't read, copy or set `apiKey`:
 render from `state.user` and make user-scoped calls through
-`ConnectedUser`. Use `env` instead of `ENV`.
+`ConnectedUser`. The one exception is sending it to your own backend to verify
+a login (see [Logins with `requires_api`](#logins-with-requires_api)). Use
+`env` instead of `ENV`.
 
 ### Tokens
 

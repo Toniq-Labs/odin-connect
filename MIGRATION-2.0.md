@@ -309,6 +309,13 @@ double effects are safe (odin-api is asked once).
   the browser's word that a payment succeeded. If the app does that today,
   flag it in your report; see the readme's "`success` is not proof of
   payment".
+- If the app's backend logs users in, it must verify the login itself and
+  never accept a principal sent by the browser. With `requires_api`: send the
+  API key to the backend, which calls odin-api `GET /connect/session` with
+  the app's own origin as `audience` (set in the backend, not taken from the
+  request) and uses the `principal` from the reply. With
+  `requires_delegation`: use `odin-auth-verify`. Details are in the readme's
+  "Security: what your backend must check".
 
 ## Step 7 — Verify
 
@@ -351,7 +358,7 @@ results from Step 7 (and what could not be tested, e.g. no wallet device).
 | `OdinConnectVerificationError` | Popup connect rejection when verification fails. |
 | `isInAppBrowser()` | The detection `"auto"` uses. |
 | `OdinApiError` | Thrown by failed odin-api calls: `name: "OdinApiError"`, the API's `message`, `status` when a response came back, `cause`. On `odin.api`, plain reads still throw the axios error until 3.0. |
-| `odin.api.apiKey` / `onUnauthorized` / `verifyConnect()` / `checkConnectSession()` / `BASE_URL` / `ENV` | Deprecated (internal to `OdinConnect`), removed from the public type in 3.0. Use `state.user` and `ConnectedUser`; `env` instead of `ENV`. |
+| `odin.api.apiKey` / `onUnauthorized` / `verifyConnect()` / `checkConnectSession()` / `BASE_URL` / `ENV` | Deprecated (internal to `OdinConnect`), removed from the public type in 3.0. Use `state.user` and `ConnectedUser`; `env` instead of `ENV`. One exception: `apiKey` may be sent to the app's own backend to verify a login (readme, "Logins with `requires_api`"). |
 | `new OdinApi({ env? })` from `odin-connect/api` | Read-only client for reads without login or `OdinConnect` (server, SSR, scripts). Same reads as `odin.api`, read-only `communities`, no API key; always throws `OdinApiError`. |
 
 ## Upgrading from 2.0 to 2.1
@@ -432,8 +439,13 @@ to. Do these checks:
    `grep -rn -E "\.api\.(apiKey|onUnauthorized|verifyConnect|checkConnectSession|BASE_URL|ENV)\b" --exclude-dir=node_modules .`
    - `apiKey`: don't read, copy or set the user's API key. Render from
      `state.user` and make user-scoped calls through `ConnectedUser`
-     (`state.user.getBalances()`, …). Report any place that sends the key to
-     the app's own backend: that needs a design decision from the owner.
+     (`state.user.getBalances()`, …). The one exception is sending it to the
+     app's own backend to verify a login. Check that the backend does it as
+     in the readme's "Logins with `requires_api`": `GET /connect/session`
+     with a fixed `audience`, and the `principal` from the reply. Report any
+     other use of the key, in the browser or the backend (storing it, logging
+     it, calling odin-api as the user): that needs a design decision from the
+     owner.
    - `ENV`: use `env`. `BASE_URL`: build URLs from the `env` the app passed
      to `OdinConnect`, or ask the owner.
    - `onUnauthorized`, `verifyConnect()`, `checkConnectSession()`: remove the
