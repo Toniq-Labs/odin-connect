@@ -78,12 +78,20 @@ export type TokenFilterFields = {
   search: string;
 };
 
+/**
+ * Fields `getTokens` can sort by.
+ *
+ * `holders_count` is deprecated: use `holder_count`. It is sent as
+ * `holder_count` and will be removed in 3.0.
+ */
 export type TokenSortableFields =
   | "created_time"
   | "marketcap"
   | "volume"
   | "power_holder_count"
   | "price"
+  | "holder_count"
+  // Deprecated name of `holder_count` (see above). Remove in 3.0.
   | "holders_count"
   | "price_delta_5m"
   | "price_delta_1h"
