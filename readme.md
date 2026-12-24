@@ -20,6 +20,7 @@ A TypeScript SDK for integrating with the [Odin](https://odin.fun) decentralized
   - [Upgrading from 2.0 to 2.1](#upgrading-from-20-to-21)
   - [Upgrading from 2.1 to 2.2](#upgrading-from-21-to-22)
   - [`odinConnect.api` deprecations](#odinconnectapi-deprecations)
+  - [Changes after 2.3.0](#changes-after-230)
 - [Connected User Operations](#connected-user-operations)
   - [Fetching User Data](#fetching-user-data)
   - [Trading](#trading)
@@ -155,7 +156,7 @@ resolves `true`.
 
 ### API Request Flow
 
-API calls go through the HttpClient, which automatically handles BigInt deserialization for fields like `marketcap`, `volume`, and `balance`:
+API calls go through the HttpClient, which parses large numbers without losing digits. Fields typed `bigint`, like `marketcap`, `volume` and `balance`, are then always returned as `bigint`:
 
 ```mermaid
 flowchart LR
@@ -913,6 +914,15 @@ before a request is sent (upload validation, "API key is not set") still
 throw a plain `Error`. See
 `MIGRATION-2.0.md` for the checklist.
 
+### Changes after 2.3.0
+
+- **Amounts are always `bigint`, as the types say.** Up to 2.3.0, reads
+  (balances, tokens, liquidity, activity) returned a small amount as a
+  `number` and only a very large one as a `bigint`. Code that relied on the
+  `number` must change: use `5000n` in comparisons with `===`, convert with
+  `Number(amount)` before mixing it with numbers or calling `Math.*`, and
+  convert it before `JSON.stringify`, which throws on a `bigint`.
+
 ## Connected User Operations
 
 Once connected, `odinConnect.user` (`state.user`) is a `ConnectedUser` with the following capabilities:
@@ -1403,4 +1413,4 @@ Bootstrap a new app with [odin-app-template](https://github.com/Toniq-Labs/odin-
 - All trading actions (buy, sell, transfer, swap, liquidity) open a popup (or redirect) for user authorization; the outcome lands in `state.request`, and the popup-mode promise resolves `true` or rejects
 - API data methods return paginated results; pass `{ page, limit }` to control pagination
 - The SDK uses `postMessage` for secure cross-origin communication between your app and the Odin frontend popup
-- BigInt fields (balances, amounts, market caps) are automatically deserialized from JSON
+- Fields typed `bigint` (balances, amounts, market caps) are always `bigint`, whatever the size of the value; `null` stays `null`

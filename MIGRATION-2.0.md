@@ -449,3 +449,14 @@ to. Do these checks:
    route, SSR, a script) can use `new OdinApi({ env })` from
    `odin-connect/api` instead of constructing `OdinConnect`. Its TypeScript
    types need `"moduleResolution": "bundler"`, `"node16"` or `"nodenext"`.
+
+## Changes after 2.3.0
+
+1. Reads now return every field typed `bigint` as a `bigint` (`balance`,
+   `marketcap`, `volume`, `amount_btc`, …). Up to 2.3.0 a small value arrived
+   as a `number`. Find code that relied on that: casts such as
+   `balance as unknown as number`, `typeof x === "number"`, `===` with a
+   number, `Math.*`, arithmetic with numbers, and `JSON.stringify` of a result
+   (it throws on a `bigint`). Compare with `5000n`, or convert with
+   `Number(x)` for display and `String(x)` for JSON. Code that already wraps
+   the value in `BigInt(x)` or `Number(x)` needs no change.
