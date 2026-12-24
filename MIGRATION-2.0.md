@@ -462,8 +462,12 @@ to. Do these checks:
    `balance as unknown as number`, `typeof x === "number"`, `===` with a
    number, `Math.*`, arithmetic with numbers, and `JSON.stringify` of a result
    (it throws on a `bigint`). Compare with `5000n`, or convert with
-   `Number(x)` for display and `String(x)` for JSON. Code that already wraps
-   the value in `BigInt(x)` or `Number(x)` needs no change. Also look for:
+   `Number(x)` for display. For JSON, pass a replacer:
+   `JSON.stringify(result, (_, v) => (typeof v === "bigint" ? String(v) : v))`.
+   Some amounts can be `null` or missing: check for that before converting,
+   because `Number(null)` is `0` and `String(null)` is `"null"`. Code that
+   already wraps the value in `BigInt(x)` or `Number(x)` needs no change. Also
+   look for:
    - One amount divided by another (a ratio, share or percentage). It now drops
      the fraction without an error, and throws when the divisor is `0n`.
      Convert each side: `Number(a) / Number(b)`, not `Number(a / b)`.
@@ -473,4 +477,4 @@ to. Do these checks:
    - Number methods such as `x.toFixed(2)`, which a `bigint` doesn't have. Use
      `Number(x).toFixed(2)`.
    - An amount rendered directly in JSX (`{token.marketcap}`) with React 18: a
-     `bigint` shows nothing, without an error. Render `String(x)`.
+     `bigint` shows nothing, without an error. Render `x?.toString()`.

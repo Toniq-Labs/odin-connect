@@ -926,8 +926,8 @@ throw a plain `Error`. See
   `.toFixed()`, and convert it before `JSON.stringify`, which throws on a
   `bigint`. Divide with `Number(a) / Number(b)`, because `a / b` now drops the
   fraction. Don't subtract amounts in a `sort` comparator, which throws;
-  compare them with `<` and `>`. Render `String(amount)` with React 18, which
-  shows nothing for a `bigint`.
+  compare them with `<` and `>`. Render `amount?.toString()` with React 18,
+  which shows nothing for a `bigint`.
 
 ## Connected User Operations
 
