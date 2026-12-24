@@ -922,8 +922,12 @@ throw a plain `Error`. See
   (balances, tokens, liquidity, activity) returned a small amount as a
   `number` and only a very large one as a `bigint`. Code that relied on the
   `number` must change: use `5000n` in comparisons with `===`, convert with
-  `Number(amount)` before mixing it with numbers or calling `Math.*`, and
-  convert it before `JSON.stringify`, which throws on a `bigint`.
+  `Number(amount)` before mixing it with numbers or calling `Math.*` or
+  `.toFixed()`, and convert it before `JSON.stringify`, which throws on a
+  `bigint`. Divide with `Number(a) / Number(b)`, because `a / b` now drops the
+  fraction. Don't subtract amounts in a `sort` comparator, which throws;
+  compare them with `<` and `>`. Render `String(amount)` with React 18, which
+  shows nothing for a `bigint`.
 
 ## Connected User Operations
 
