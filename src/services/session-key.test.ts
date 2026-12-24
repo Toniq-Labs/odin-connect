@@ -445,8 +445,9 @@ describe("non-extractable P-256 session key (SDK-6)", () => {
       false,
       ["sign", "verify"]
     )) as CryptoKeyPair;
-    const now = Date.now();
     await keys.put("old", spare);
+    // read after the put, so "old" is never newer than `now`
+    const now = Date.now();
     vi.spyOn(Date, "now").mockReturnValue(now + SESSION_KEY_SWEEP_AGE_MS + 1);
     await keys.put("recent", spare);
     await keys.sweep(new Set([sessionId]), SESSION_KEY_SWEEP_AGE_MS);
