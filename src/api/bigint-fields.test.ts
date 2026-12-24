@@ -160,6 +160,12 @@ describe("bigint fields of read results", () => {
     });
   });
 
+  it("returns a body that isn't JSON as it is", async () => {
+    const api = new OdinApiClient("dev");
+    vi.spyOn(api["_httpClient"], "get").mockResolvedValue("oops");
+    await expect(api.getToken("2jjj")).resolves.toBe("oops");
+  });
+
   it("leaves a missing or null nested token as it is", async () => {
     const api = new OdinApiClient("dev");
     vi.spyOn(api["_httpClient"], "get").mockResolvedValue({
