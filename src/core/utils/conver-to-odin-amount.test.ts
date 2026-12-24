@@ -183,6 +183,13 @@ describe("convertToOdinAmount invalid input", () => {
       expect(convertToOdinAmount("1", token as never)).toBe(0n);
     }
   );
+
+  it("should count a missing or negative number of places as none", () => {
+    expect(convertToOdinAmount("5", { decimals: 3 } as never)).toBe(5n);
+    expect(
+      convertToOdinAmount("1.5", { decimals: -5, divisibility: 2 })
+    ).toBe(1n);
+  });
 });
 
 describe("convertToOdinAmount normal input", () => {
