@@ -8,10 +8,12 @@ import {
   CommunityRecommendedToken,
   CommunityRole,
   CommunitySortableFields,
+  CommunityStats,
 } from "../core/models/community";
 import { toApiError, toStrictApiError } from "./api-error";
 import type { PaginatedResponse, Pagination, Sort } from "./api";
 import { HttpClient } from "../core/http";
+import { bigIntCaster, toBigIntOrNull } from "../core/utils/bigint";
 
 /**
  * Adapter for odin-api's Communities module (`GET /communities`,
@@ -293,26 +295,19 @@ export type OdinCommunitiesReader = Pick<
   ): Promise<PaginatedResponse<CommunityListItem>>;
 };
 
-const BIGINT_STAT_KEYS = [
-  "volume_7d",
-  "volume_30d",
-  "volume_6m",
-  "volume_total",
-  "fees_total",
-  "fees_7d",
-  "fees_30d",
-] as const;
+const castStats = bigIntCaster<CommunityStats>({
+  volume_7d: true,
+  volume_30d: true,
+  volume_6m: true,
+  volume_total: true,
+  fees_total: true,
+  fees_7d: true,
+  fees_30d: true,
+});
 
 function castCommunity<T extends Community>(community: T): T {
   if (!community.stats) return community;
-  const stats = { ...community.stats };
-  for (const key of BIGINT_STAT_KEYS) {
-    const value = stats[key];
-    if (value !== undefined && value !== null) {
-      stats[key] = BigInt(value);
-    }
-  }
-  return { ...community, stats };
+  return { ...community, stats: castStats(community.stats) };
 }
 
 function castDetail(detail: CommunityDetail): CommunityDetail {
@@ -321,17 +316,6 @@ function castDetail(detail: CommunityDetail): CommunityDetail {
     public_chat_threshold: toBigIntOrNull(detail.public_chat_threshold),
     private_chat_threshold: toBigIntOrNull(detail.private_chat_threshold),
   };
-}
-
-/** `BigInt()` for an API amount that may be a number, decimal string, or absent. */
-function toBigIntOrNull(value: unknown): bigint | null {
-  if (value === undefined || value === null || value === "") return null;
-  if (typeof value === "bigint") return value;
-  try {
-    return BigInt(value as string | number);
-  } catch {
-    return null;
-  }
 }
 
 function castMember(member: CommunityMember): CommunityMember {

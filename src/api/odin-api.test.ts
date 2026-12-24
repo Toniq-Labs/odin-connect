@@ -58,9 +58,7 @@ describe("OdinApi (standalone, no browser)", () => {
 
   it("wraps a failure while processing the response in OdinApiError", async () => {
     const api = new OdinApi();
-    vi.spyOn(api["_httpClient"], "get").mockResolvedValue({
-      data: [{ balance: null }],
-    });
+    vi.spyOn(api["_httpClient"], "get").mockResolvedValue({ data: null });
     const err = await api.getUserTokens("p", { page: 1, limit: 10 }).catch((e) => e);
     expect(err.name).toBe("OdinApiError");
     expect(err.status).toBeUndefined();
