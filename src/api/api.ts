@@ -155,11 +155,21 @@ export class OdinApi {
     }, "Failed to load balance");
   }
 
+  /**
+   * List tokens.
+   *
+   * @param sort Defaults to `marketcap`, highest first. The field
+   * `holders_count` is deprecated and will be removed in 3.0: use
+   * `holder_count`, which it is sent as.
+   */
   getTokens(
     pagination: Pagination,
     sort: Sort<TokenSortableFields> = { field: "marketcap", direction: "desc" },
     filters: Partial<TokenFilterFields> = {}
   ) {
+    // The API drops sort fields it doesn't know without an error, so the
+    // deprecated name must never reach it.
+    const field = sort.field === "holders_count" ? "holder_count" : sort.field;
     return this.read(
       () =>
         this._httpClient.get<PaginatedResponse<Token>>(
@@ -167,7 +177,7 @@ export class OdinApi {
           {
             params: {
               ...pagination,
-              sort: `${sort.field}:${sort.direction}`,
+              sort: `${field}:${sort.direction}`,
               ...filters,
             },
           }

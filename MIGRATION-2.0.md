@@ -449,3 +449,10 @@ to. Do these checks:
    route, SSR, a script) can use `new OdinApi({ env })` from
    `odin-connect/api` instead of constructing `OdinConnect`. Its TypeScript
    types need `"moduleResolution": "bundler"`, `"node16"` or `"nodenext"`.
+
+## Changes after 2.3.0
+
+1. Replace the token sort field `holders_count` with `holder_count`
+   (`grep -rn "holders_count" --exclude-dir=node_modules .`). The old name is
+   deprecated and leaves the type in 3.0. Up to 2.3.0 the API ignored it, so
+   the list order changes to the one the code asked for.
