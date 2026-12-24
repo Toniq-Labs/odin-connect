@@ -78,4 +78,26 @@ describe("token-field-validators", () => {
       );
     }
   });
+
+  describe("image", () => {
+    const validateImage = (type: string) =>
+      createTokenValidators.image!(new File(["x"], "token", { type }));
+
+    it.each(["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"])(
+      "should accept %s",
+      (type) => {
+        expect(validateImage(type)).toBeUndefined();
+      }
+    );
+
+    // SVG can carry scripts, so odin-api and the Odin site refuse it too.
+    it.each(["image/svg+xml", "image/svg"])(
+      "should reject %s without listing SVG as allowed",
+      (type) => {
+        const error = validateImage(type);
+        expect(error).toMatch(/^Invalid file type\./);
+        expect(error).not.toMatch(/svg/i);
+      }
+    );
+  });
 });
