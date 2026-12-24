@@ -448,8 +448,9 @@ export class OdinApiClient extends OdinApi {
    * The logged-in user's API key (a JWT).
    *
    * @deprecated Internal to `OdinConnect`. Don't read, copy or set it: render
-   * from `state.user` and make user-scoped calls through `ConnectedUser`.
-   * Removed from the public type in 3.0.
+   * from `state.user` and make user-scoped calls through `ConnectedUser`. One
+   * exception: you may send it to your own backend to verify a login (readme,
+   * "Logins with `requires_api`"). Removed from the public type in 3.0.
    */
   set apiKey(key: string | null) {
     this._apiKey = key;
