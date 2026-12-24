@@ -1047,7 +1047,7 @@ await user.removeLiquidity({
 const user = await odinConnect.connect({ requires_api: true });
 
 await user.createToken({
-  image: file,        // A File (PNG, JPEG, WebP, GIF, SVG, or AVIF; max 200KB)
+  image: file,        // A File (PNG, JPEG, WebP, GIF, or AVIF; max 200KB)
   principal: "veyov-kjgrf-hke6v-6d63i-sdwae-oldgg-huau6-ke5g3-rllp2-5jhca-uqe",
   name: "Test Token",       // 3-30 characters
   ticker: "TEST",           // 3-10 uppercase alphanumeric, at least 2 letters
@@ -1304,7 +1304,7 @@ import { OdinUtils } from "odin-connect";
 OdinUtils.createTokenValidators.name("My Token");        // 3-30 chars
 OdinUtils.createTokenValidators.ticker("TEST");           // 3-10 uppercase alphanumeric
 OdinUtils.createTokenValidators.vanity_ticker("Tëst🚀");   // Optional, max 10 unicode code points, no surrounding whitespace
-OdinUtils.createTokenValidators.image(file);              // PNG/JPEG/WebP/GIF/SVG/AVIF, max 200KB
+OdinUtils.createTokenValidators.image(file);              // PNG/JPEG/WebP/GIF/AVIF, max 200KB
 OdinUtils.createTokenValidators.description("A token");   // Max 100 chars
 OdinUtils.createTokenValidators.website("https://...");   // Valid URL
 OdinUtils.createTokenValidators.twitter("https://x.com/...");
