@@ -1,4 +1,8 @@
-import { OdinApi } from "./api";
+import { OdinApi, PaginatedResponse } from "./api";
+import { Activity } from "../core/models/activity";
+import { Balance } from "../core/models/balance";
+import { Token } from "../core/models/token";
+import { Transaction } from "../core/models/transactions";
 import { bigIntCaster } from "../core/utils/bigint";
 
 // Type-checked by vitest (`typecheck` in vitest.config.ts): an unused
@@ -33,6 +37,19 @@ describe("OdinApi types", () => {
     expectTypeOf<Rows<"getUserTokens">[number]["balance"]>().toEqualTypeOf<bigint>();
     expectTypeOf<Rows<"getUserTokens">>().toHaveProperty("push");
     expectTypeOf<Rows<"getUserLiquidity">>().toHaveProperty("push");
+  });
+
+  it("returns the exported page type from the other lists", () => {
+    type Result<K extends keyof OdinApi> = OdinApi[K] extends (
+      ...args: never[]
+    ) => Promise<infer R>
+      ? R
+      : never;
+    expectTypeOf<Result<"getBalances">>().toEqualTypeOf<ReadonlyArray<Balance>>();
+    expectTypeOf<Result<"getTokens">>().toEqualTypeOf<PaginatedResponse<Token>>();
+    expectTypeOf<Result<"getUserCreatedTokens">>().toEqualTypeOf<PaginatedResponse<Token>>();
+    expectTypeOf<Result<"getUserActivity">>().toEqualTypeOf<PaginatedResponse<Activity>>();
+    expectTypeOf<Result<"getUserTransactions">>().toEqualTypeOf<PaginatedResponse<Transaction>>();
   });
 
   it("has no role_in filter on communities", () => {
