@@ -28,10 +28,9 @@ function setup() {
 
 /** Sent with every action; left out of this comparison. */
 const COMMON = ["v", "sdk_v", "request_id", "app_name", "referrer", "lang"];
+/** Sorted pairs, not an object, so a parameter sent twice is noticed. */
 const actionParams = (url: URL) =>
-  Object.fromEntries(
-    [...url.searchParams].filter(([key]) => !COMMON.includes(key))
-  );
+  [...url.searchParams].filter(([key]) => !COMMON.includes(key)).sort();
 
 // Literals on purpose: this is the contract with odin.fun's /authorize pages,
 // so nothing here may be read from ACTIONS. All values differ, so a swapped
@@ -67,8 +66,17 @@ const CASES: [
     (c) => c.createToken({
       principal: P, name: "My Token", ticker: "TICK", description: "About",
       image: new File(["x"], "i.png", { type: "image/png" }), buy: 18n,
+      vanity_ticker: "Vanity", discount: "ABCDE12345",
+      website: "https://site.example", twitter: "https://x.com/handle",
+      telegram: "https://t.me/channel",
     }),
-    { principal: P, name: "My Token", ticker: "TICK", description: "About", image: "img-id", buy: "18" }],
+    {
+      principal: P, name: "My Token", ticker: "TICK", description: "About",
+      image: "img-id", buy: "18",
+      vanity_ticker: "Vanity", discount: "ABCDE12345",
+      website: "https://site.example", twitter: "https://x.com/handle",
+      telegram: "https://t.me/channel",
+    }],
 ];
 
 describe("what each action sends to odin.fun", () => {
@@ -79,7 +87,7 @@ describe("what each action sends to odin.fun", () => {
 
     const url = open.mock.calls[0][0];
     expect(url.origin + url.pathname).toBe(ORIGIN + path);
-    expect(actionParams(url)).toEqual(params);
+    expect(actionParams(url)).toEqual(Object.entries(params).sort());
 
     // an answer from another origin is ignored, Odin's own settles it
     reply(path, "rejected", "https://evil.example");
