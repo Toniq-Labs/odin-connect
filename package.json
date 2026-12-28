@@ -61,7 +61,7 @@
     "@apimatic/json-bigint": "^1.2.0",
     "@dfinity/identity": "^3.4.3",
     "@dfinity/principal": "^3.4.3",
-    "axios": "^1.20.0"
+    "axios": "^1.22.0"
   },
   "overrides": {
     "undici": "6.29.0",
