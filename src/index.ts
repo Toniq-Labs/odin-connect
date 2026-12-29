@@ -51,6 +51,11 @@ export type {
 } from "./api/communities";
 export type { OdinApi, OdinApiClient, OdinApiOptions } from "./api/api";
 export { OdinApiError } from "./api/api-error";
+export type {
+  WsToken as OdinWsToken,
+  WsTokenDenial as OdinWsTokenDenial,
+  WsTokenDenialCode as OdinWsTokenDenialCode,
+} from "./core/models/ws";
 export type { Transaction as OdinTransaction } from "./core/models/transactions";
 export type {
   Achievement as OdinAchievement,
