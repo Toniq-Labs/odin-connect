@@ -16,10 +16,12 @@ npm run typecheck      # tsc --noEmit over src/ (test files excluded)
 npx vitest run src/api/api.test.ts   # one test file
 npm run demo           # build SDK, install it into demo/, run demo Vite dev server
 npm run audit          # npm audit, production deps only, fails on moderate+ (also in demo/: fails on high+)
-npm run release        # release-it: bump version, tag v${version}, npm publish
+npm run release        # release-it: typecheck, tests, build; then bump version, tag v${version}, npm publish
 ```
 
-CI runs `npm test`, and a second job with the typecheck, the SDK build and the demo build against it (`.github/workflows/pr.yml`), on every PR. It runs `npm run audit` in root and `demo/` (`.github/workflows/audit.yml`) on every PR. Node 20.18, except the build job: 20.19, which the demo's Vite 7 needs.
+CI runs `npm test`, and a second job with the typecheck, the SDK build and the demo build against it (`.github/workflows/pr.yml`), on every PR and every push to `main`. It runs `npm run audit` in root and `demo/` (`.github/workflows/audit.yml`) on every PR. Node 20.18, except the build job: 20.19, which the demo's Vite 7 needs.
+
+Releases are published from a laptop, and the release commit goes to `main` without a PR, so its CI run comes after the publish and cannot block it. The gate is the release-it `before:init` hook in `package.json`: it runs the typecheck, `vitest run` (`npm test` would hang in watch mode) and the build, and stops the release before the version bump, commit, tag and publish if one fails.
 
 Tests use `environment: "jsdom"` with `globals: true` — no per-file vitest imports needed. Tests live next to source as `*.test.ts` and are excluded from the build (`tsconfig.json`).
 
