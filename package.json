@@ -69,6 +69,13 @@
     "esbuild": "0.28.1"
   },
   "release-it": {
+    "hooks": {
+      "before:init": [
+        "npm run typecheck",
+        "npx vitest run",
+        "npm run build"
+      ]
+    },
     "npm": {
       "publish": true
     },

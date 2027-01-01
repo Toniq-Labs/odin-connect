@@ -4,6 +4,11 @@ on:
   pull_request:
     branches:
       - "**"
+  # Merges and release commits. A release is published before this runs, so it
+  # only reports; the gate is release-it's `before:init` hook in package.json.
+  push:
+    branches:
+      - main
 
 jobs:
   run-npm-script-test:
