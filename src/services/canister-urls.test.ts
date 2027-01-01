@@ -30,7 +30,7 @@ function setup() {
   return { user, open, reply };
 }
 
-/** Sent with every action; left out of this comparison. */
+/** Sent with every action; left out of the per-action comparison. */
 const COMMON = ["v", "sdk_v", "request_id", "app_name", "referrer", "lang"];
 /** Sorted pairs, not an object, so a parameter sent twice is noticed. */
 const actionParams = (url: URL) =>
@@ -92,6 +92,7 @@ describe("what each action sends to odin.fun", () => {
     const url = open.mock.calls[0][0];
     expect(url.origin + url.pathname).toBe(ORIGIN + path);
     expect(actionParams(url)).toEqual(Object.entries(params).sort());
+    expect(url.searchParams.getAll("app_name")).toEqual(["TestApp"]);
 
     // an answer from another origin is ignored, Odin's own settles it
     reply(path, "rejected", "https://evil.example");
