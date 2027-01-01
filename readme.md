@@ -145,7 +145,9 @@ sequenceDiagram
 
 If the user rejects the transaction, the popup sends `"rejected"`:
 `state.request.status` becomes `"rejected"` and the promise rejects (as in
-1.6.0).
+1.6.0). If the action may already have been sent, the request ends as
+`"failed"` with `error: "outcome_unknown"` instead: see
+[Outcome unknown](#outcome-unknown-check-before-retrying).
 
 Every authorize URL carries `v=2` and a fresh, random `request_id`. For
 `icrcApprove()`, the result exposes the ledger block index of the approval as
@@ -536,6 +538,9 @@ odin.subscribe(({ request }) => {
   if (request.status === "success" && resume) {
     // request.detail?.block_index: ledger block of the approval
     goToStep("commit", { token: resume.token, amount: resume.amount });
+  } else if (request.error === "outcome_unknown") {
+    // it may have gone through: check the allowance before retrying
+    checkAllowance(request.input);
   } else if (request.status !== "pending") {
     showError(request.error ?? "Approval was rejected");
   }
@@ -560,7 +565,8 @@ type OdinRequestState = {
   input: /* per action, see below */;
   detail?: OdinActionDetail; // icrc_approve: { block_index }
   returnState?: unknown;
-  error?: string; // "failed" / "unverified": why; "rejected": OdinRejectReason
+  error?: string; // "failed" / "unverified": why ("outcome_unknown" is an
+  // OdinFailureCode); "rejected": OdinRejectReason
 };
 ```
 
@@ -592,7 +598,8 @@ principal; amounts stay `bigint`, also across a redirect:
 
 An action is `"success"` when Odin confirms it, `"rejected"` when the user
 declines (or closes the popup, see below), and `"failed"` otherwise (popup blocked, Odin reported an error, a
-`createToken` validation or upload error). The `user.<action>()` promises
+`createToken` validation or upload error, or an
+[unknown outcome](#outcome-unknown-check-before-retrying)). The `user.<action>()` promises
 work as in 1.6.0: popup mode resolves `true` or rejects; redirect mode never
 settles.
 
@@ -612,6 +619,35 @@ The SDK has no ready-made check for this yet, and a transfer's result carries
 no transaction id. If your backend can't confirm a transaction, don't
 give out anything for it automatically.
 
+#### Outcome unknown: check before retrying
+
+> [!IMPORTANT]
+> When `request.error` is `"outcome_unknown"`, the action may have gone
+> through. Check the user's balance or activity (for `icrc_approve`, the
+> allowance; for `create_token`, the created tokens) before you offer a retry,
+> or the user may pay twice.
+
+In popup mode, a request ends as `"failed"` with `error: "outcome_unknown"`
+(type `OdinFailureCode`) when Odin had already sent the action and its result
+never came:
+
+- the user closed the popup while the action was running, or
+- Odin asked the user to confirm again (for example after a timeout) and the
+  user rejected that, which says nothing about the first attempt.
+
+The popup promise rejects with its own text, for example "Transfer outcome
+unknown: check the balance or activity before retrying". If Odin reports that
+the attempt definitely did not go through, the request ends as `"rejected"`, as
+usual.
+
+The SDK can only tell when Odin reports that it sent the action. Until the Odin
+page does so, closing the popup during an action still ends as
+`"rejected"` / `popup_closed`.
+
+**Redirect mode** has no such signal: a `"rejected"` / `navigated_back` action
+can also have gone through. Check the balance or activity there too before
+retrying.
+
 #### Rejection reasons
 
 When Odin cannot offer the request, its error screen has a "Back to app"
@@ -629,14 +665,15 @@ leaves `error` unset. Popup promises still reject with the 1.6.0 text
 | `missing_request_id` | No request id, or no identity, to bind the identity proof. |
 | `unsupported_identity` | The user's wallet cannot sign the identity proof. |
 | `no_action` | Odin has no authorize page for this action. |
-| `session_revoked` | The user is logged out on odin.fun, so the action cannot run. The SDK logs the user out too (`state.user` becomes `null`, `state.logoutReason` is `"revoked"`); the request stays `"rejected"`. Show the logout notice (from `logoutReason`), not an action error, and don't retry the action: it needs a new connect. A 1.6.0-style popup promise still rejects with the action's failure text, so check `request.error` before showing it. |
+| `session_revoked` | The user is logged out on odin.fun, so the action cannot run. The SDK logs the user out too (`state.user` becomes `null`, `state.logoutReason` is `"revoked"`); the request stays `"rejected"` (or ends as `"failed"` / `outcome_unknown` if an earlier attempt may have gone through; the user is logged out all the same). Show the logout notice (from `logoutReason`), not an action error, and don't retry the action: it needs a new connect. A 1.6.0-style popup promise still rejects with the action's failure text, so check `request.error` before showing it. |
 | `sdk_unsupported` | This app's odin-connect version is below the minimum Odin supports, so Odin refused the request. Upgrade with `npm install odin-connect@latest`. |
-| `popup_closed` | Set by the SDK, popup mode only: the popup was closed without an answer (checked every 500 ms, then a 1.5 s grace period for an answer posted just before the close). |
-| `navigated_back` | Set by the SDK, redirect mode only: the user pressed Back on Odin and the browser restored the app page from its back-forward cache without a result. |
+| `popup_closed` | Set by the SDK, popup mode only: the popup was closed without an answer (checked every 500 ms, then a 1.5 s grace period for an answer posted just before the close). If Odin had already sent the action, the request ends as `"failed"` / `outcome_unknown` instead. |
+| `navigated_back` | Set by the SDK, redirect mode only: the user pressed Back on Odin and the browser restored the app page from its back-forward cache without a result. An action may still have gone through: check the balance or activity before retrying. |
 
 A closed popup settles the pending `connect()` or action as `"rejected"` /
 `popup_closed`, so the app never waits forever; the popup promise rejects
-with the same text as a user rejection. Odin posts its answer and then closes
+with the same text as a user rejection. (An action that Odin had already sent
+ends as [`outcome_unknown`](#outcome-unknown-check-before-retrying).) Odin posts its answer and then closes
 the popup, so the SDK waits a 1.5 s grace period after it sees the
 popup closed: an answer arriving in that time is handled as usual (a connect
 is still fully verified). An answer after the grace period is ignored.
@@ -945,6 +982,12 @@ throw a plain `Error`. See
 - **Sort tokens with `holder_count`.** `holders_count` is deprecated and will
   be removed in 3.0. Up to 2.4.0 it was sent as is and the API ignored it, so
   the tokens came back in another order; now it is sent as `holder_count`.
+- **Handle `outcome_unknown`.** A popup action that Odin had already sent when
+  the user closed the popup now ends as `"failed"` with
+  `error: "outcome_unknown"`, not as `"rejected"` / `popup_closed`. Check the
+  balance or activity before you offer a retry (see
+  [Outcome unknown](#outcome-unknown-check-before-retrying)). It only happens
+  once the Odin page reports that it sent the action.
 
 ## Connected User Operations
 
@@ -1404,6 +1447,7 @@ import type {
   OdinRequestInput,
   OdinAction,
   OdinActionDetail,
+  OdinFailureCode,
   OdinRejectReason,
   OdinLogoutReason,
   OdinApi,

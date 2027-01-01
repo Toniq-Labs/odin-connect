@@ -41,6 +41,8 @@ export type OdinActionDetail = {
  *   from an Odin error screen, or closed the popup without answering (then
  *   `error` holds an `OdinRejectReason`).
  * - `"failed"`: anything else (popup blocked, Odin reported an error, ...).
+ *   With `error` `"outcome_unknown"` (`OdinFailureCode`) the action may have
+ *   gone through: check the balance or activity before retrying.
  * - `"unverified"`: connect only; Odin's answer could not be verified, the
  *   user is not connected and nothing was stored.
  */
@@ -93,13 +95,14 @@ export type OdinRequestState = {
     /** Whatever was passed as `returnState` to the call, in both modes. */
     returnState?: unknown;
     /**
-     * Why it is `"failed"` or `"unverified"`. On `"rejected"`: the reason
+     * Why it is `"failed"` or `"unverified"`: a message, or on `"failed"`
+     * the code `"outcome_unknown"` (`OdinFailureCode`). On `"rejected"`: the reason
      * code (`OdinRejectReason`) when the user went back to the app from an
      * Odin error screen or closed the popup; absent when the user simply
-     * declined. Typed so editors suggest the known reject reasons; any other
-     * string (a failure message) still fits.
+     * declined. Typed so editors suggest the known codes; any other string (a
+     * failure message) still fits.
      */
-    error?: OdinRejectReason | (string & {});
+    error?: OdinRejectReason | OdinFailureCode | (string & {});
   };
 }[keyof OdinRequestInput];
 
@@ -117,14 +120,20 @@ export type OdinRequestState = {
  * - `no_action`: Odin has no authorize page for this action.
  * - `session_revoked`: the user is logged out on odin.fun, so the action
  *   cannot run. The SDK then logs the user out too (`state.user` becomes
- *   null, `state.logoutReason` `"revoked"`); the request stays rejected.
+ *   null, `state.logoutReason` `"revoked"`); the request stays rejected,
+ *   or settles as `outcome_unknown` if an earlier attempt may have gone
+ *   through (the user is logged out all the same).
  * - `sdk_unsupported`: this odin-connect version (`sdk_v`) is below the
  *   minimum Odin supports, so Odin refused the request. Upgrade the SDK.
  *
  * Set by the SDK itself:
- * - `popup_closed` (popup mode): the popup was closed without an answer.
+ * - `popup_closed` (popup mode): the popup was closed without an answer. If
+ *   Odin had already sent the action, the request settles as `"failed"` /
+ *   `outcome_unknown` instead (see `OdinFailureCode`).
  * - `navigated_back` (redirect mode): the user pressed Back on Odin and the
  *   browser restored this page from its back-forward cache, with no result.
+ *   An action may still have gone through (Odin cannot report it in redirect
+ *   mode): check the balance or activity before retrying.
  */
 export type OdinRejectReason =
   | "untrusted_origin"
@@ -138,6 +147,16 @@ export type OdinRejectReason =
   | "sdk_unsupported"
   | "popup_closed"
   | "navigated_back";
+
+/**
+ * Codes the SDK sets in `state.request.error` with status `"failed"` (any
+ * other failure has a message there).
+ * - `outcome_unknown` (actions in popup mode): Odin had already sent the
+ *   action when the popup was closed, or when the user rejected a repeated
+ *   confirm screen, so it may have gone through. Check the balance or
+ *   activity before retrying, or the user may pay twice.
+ */
+export type OdinFailureCode = "outcome_unknown";
 
 /**
  * Why the SDK logged the user out (`state.logoutReason`): odin-api refused the

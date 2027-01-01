@@ -11,6 +11,7 @@ import {
 import {
   OdinAction,
   OdinActionDetail,
+  OdinFailureCode,
   OdinRejectReason,
   OdinRequestInput,
   OdinRequestState,
@@ -79,52 +80,70 @@ export interface CreateTokenParams extends RedirectCallOptions {
 }
 
 /**
- * Per action: the authorize path, the Odin message that means success, and
- * the error a failed or rejected popup call rejects with (as in 1.6.0).
+ * Per action: the authorize path, the Odin message that means success, the
+ * error a failed or rejected popup call rejects with (as in 1.6.0), and the
+ * error it rejects with when the action may still have gone through
+ * (`OUTCOME_UNKNOWN`).
  */
 export const ACTIONS: Record<
   OdinAction,
-  { path: string; success: string; failure: string }
+  { path: string; success: string; failure: string; unknown: string }
 > = {
   buy: {
     path: "authorize/buy",
     success: "purchased",
     failure: "Purchase failed or was cancelled",
+    unknown:
+      "Purchase outcome unknown: check the balance or activity before retrying",
   },
   sell: {
     path: "authorize/sell",
     success: "sold",
     failure: "Sell failed or was cancelled",
+    unknown:
+      "Sell outcome unknown: check the balance or activity before retrying",
   },
   transfer: {
     path: "authorize/transfer",
     success: "transferred",
     failure: "Transfer failed or was cancelled",
+    unknown:
+      "Transfer outcome unknown: check the balance or activity before retrying",
   },
   swap: {
     path: "authorize/swap",
     success: "swapped",
     failure: "Swap failed or was cancelled",
+    unknown:
+      "Swap outcome unknown: check the balance or activity before retrying",
   },
   add_liquidity: {
     path: "authorize/add_liquidity",
     success: "addedLiquidity",
     failure: "Add liquidity failed or was cancelled",
+    unknown:
+      "Add liquidity outcome unknown: check the balance or activity before retrying",
   },
   remove_liquidity: {
     path: "authorize/remove_liquidity",
     success: "removedLiquidity",
     failure: "Remove liquidity failed or was cancelled",
+    unknown:
+      "Remove liquidity outcome unknown: check the balance or activity before retrying",
   },
   icrc_approve: {
     path: "authorize/icrc_approve",
     success: "approved",
     failure: "ICRC approve failed or was cancelled",
+    unknown:
+      "ICRC approve outcome unknown: check the allowance before retrying",
   },
   create_token: {
     path: "authorize/create_token",
     success: "tokenCreated",
     failure: "Token creation failed or was cancelled",
+    unknown:
+      "Token creation outcome unknown: check the created tokens before retrying",
   },
 };
 
@@ -140,6 +159,17 @@ export const POPUP_CLOSED: OdinRejectReason = "popup_closed";
 export const NAVIGATED_BACK: OdinRejectReason = "navigated_back";
 /** Odin's reject reason for an action from a user logged out on odin.fun. */
 export const SESSION_REVOKED: OdinRejectReason = "session_revoked";
+/** SDK-only failure code: the action was sent, but its result never came. */
+export const OUTCOME_UNKNOWN: OdinFailureCode = "outcome_unknown";
+
+/**
+ * Popup progress messages; neither settles the request. Odin posts
+ * `SUBMITTED` right before it sends the action, and `NOT_SUBMITTED` only when
+ * that attempt definitely did not go through (nothing after a timeout or any
+ * other unclear failure).
+ */
+const SUBMITTED = "submitted";
+const NOT_SUBMITTED = "not_submitted";
 
 const REJECT_REASON_PATTERN = /^[a-z0-9_]{1,64}$/;
 
@@ -263,6 +293,12 @@ export class OdinCanisterClient {
   private _redirect: RedirectClient | null;
   private _store: StateStore | null;
   origin: string;
+  /**
+   * Called when Odin answered `session_revoked` but the request settles as
+   * `outcome_unknown`, so the state does not show the reason. Runs just
+   * before the request settles.
+   */
+  onSessionRevoked: (() => void) | null = null;
 
   constructor(
     windowClient: WindowClient,
@@ -340,7 +376,7 @@ export class OdinCanisterClient {
     returnState,
     requestId = createRequestId(),
   }: ActionRequest<A>): Promise<boolean> {
-    const { path: odinPath, failure } = ACTIONS[action];
+    const { path: odinPath, failure, unknown } = ACTIONS[action];
     this.startRequest(requestId, action, input, returnState);
     const url = this.createUrl(odinPath, requestId);
     for (const key in params) {
@@ -377,6 +413,19 @@ export class OdinCanisterClient {
       new Promise<boolean>((resolve, reject) => {
         let opened: Window | null = null;
         let stopWatching = () => {};
+        // Attempts sent without a known result. A count, not a flag: the
+        // popup can reload during an action, and a later attempt that failed
+        // says nothing about the earlier one.
+        let openAttempts = 0;
+        const settleUnknown = () => {
+          this._store?.dispatch({
+            type: "settle",
+            id: requestId,
+            status: "failed",
+            error: OUTCOME_UNKNOWN,
+          });
+          reject(new Error(unknown));
+        };
         const handleMessage = (event: MessageEvent) => {
           if (
             event.origin === this.origin &&
@@ -385,6 +434,14 @@ export class OdinCanisterClient {
             event.source === opened &&
             event.data?.path === "/" + odinPath
           ) {
+            if (event.data.message === SUBMITTED) {
+              openAttempts += 1;
+              return;
+            }
+            if (event.data.message === NOT_SUBMITTED) {
+              openAttempts = Math.max(0, openAttempts - 1);
+              return;
+            }
             window.removeEventListener("message", handleMessage);
             stopWatching();
             warnIfSdkOutdated(event.data.sdk_outdated);
@@ -393,6 +450,18 @@ export class OdinCanisterClient {
               event.data.message,
               event.data.detail
             );
+            // after a timeout or a reload the page asks again: a Reject there
+            // says nothing about the attempt that was already sent
+            if (outcome.status === "rejected" && openAttempts > 0) {
+              if (
+                outcome.error === SESSION_REVOKED &&
+                this._store?.state.request?.id === requestId
+              ) {
+                this.onSessionRevoked?.();
+              }
+              settleUnknown();
+              return;
+            }
             this._store?.dispatch({
               type: "settle",
               id: requestId,
@@ -417,10 +486,15 @@ export class OdinCanisterClient {
         }
         window.addEventListener("message", handleMessage);
         // closed without an answer (the page's own "rejected" on unload is
-        // not reliable): settle it as rejected after the grace period; an
-        // answer within it is handled as usual, a later one is ignored
+        // not reliable): settle it after the grace period, as rejected or, if
+        // an attempt is still open, as outcome unknown; an answer within it is
+        // handled as usual, a later one is ignored
         stopWatching = watchPopupClosed(opened, requestId, this._store, () => {
           window.removeEventListener("message", handleMessage);
+          if (openAttempts > 0) {
+            settleUnknown();
+            return;
+          }
           this._store?.dispatch({
             type: "settle",
             id: requestId,

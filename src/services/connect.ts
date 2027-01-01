@@ -341,6 +341,8 @@ export class Connect {
     this._api.onUnauthorized = (token) => this.endSession(token);
     // An action rejected with `session_revoked` (popup or redirect) ends it too.
     this._store.subscribe(this.handleSessionRevoked);
+    // Also when that request settles as `outcome_unknown` instead.
+    this._odin.onSessionRevoked = () => this.scheduleRevoke();
     // Restore the session and apply a redirect result now (non-blocking),
     // so `state` fills in without the app calling anything. Not on a server.
     if (typeof window !== "undefined") {
@@ -641,16 +643,13 @@ export class Connect {
    * Odin answered an action with `session_revoked`: the user is logged out
    * on odin.fun. Log out here too (`"revoked"`), whatever the check timer
    * says. Same path for popup results and redirect results applied by
-   * `ready()`, since both land in the store. The logout is decided here, on
-   * the dispatch that delivered the rejection, and applied after it, so
-   * every listener first sees the rejected request. A listener that starts a
-   * new request meanwhile (a retry, `connect()`) does not cancel it; only a
-   * change of session (disconnect, re-connect, a `401`) does.
+   * `ready()`, since both land in the store. (A popup action that settles as
+   * `outcome_unknown` hides the reason: the canister client then calls
+   * `scheduleRevoke()` itself.)
    */
   private handleSessionRevoked = (state: OdinState): void => {
-    const { user, request } = state;
+    const { request } = state;
     if (
-      !user ||
       !request ||
       request.action === "connect" ||
       request.status !== "rejected" ||
@@ -658,13 +657,26 @@ export class Connect {
     ) {
       return;
     }
+    this.scheduleRevoke();
+  };
+
+  /**
+   * Log the current user out with `"revoked"`, right after the running
+   * dispatch, so every listener first sees the settled request. A listener
+   * that starts a new request meanwhile (a retry, `connect()`) does not
+   * cancel it; only a change of session (disconnect, re-connect, a `401`)
+   * does.
+   */
+  private scheduleRevoke(): void {
+    const user = this.state.user;
+    if (!user) return;
     const apiKey = this._api.apiKey;
     queueMicrotask(() => {
       // still the session the action was rejected for
       if (this.state.user !== user || this._api.apiKey !== apiKey) return;
       this.revokeSession();
     });
-  };
+  }
 
   /**
    * Log out with `"revoked"` without a refused API key: odin.fun told us.
