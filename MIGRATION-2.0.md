@@ -455,3 +455,28 @@ to. Do these checks:
    route, SSR, a script) can use `new OdinApi({ env })` from
    `odin-connect/api` instead of constructing `OdinConnect`. Its TypeScript
    types need `"moduleResolution": "bundler"`, `"node16"` or `"nodenext"`.
+
+## Changes after 2.3.0
+
+1. Reads now return every field typed `bigint` as a `bigint` (`balance`,
+   `marketcap`, `volume`, `amount_btc`, …). Up to 2.3.0 a small value arrived
+   as a `number`. Find code that relied on that: casts such as
+   `balance as unknown as number`, `typeof x === "number"`, `===` with a
+   number, `Math.*`, arithmetic with numbers, and `JSON.stringify` of a result
+   (it throws on a `bigint`). Compare with `5000n`, or convert with
+   `Number(x)` for display. For JSON, pass a replacer:
+   `JSON.stringify(result, (_, v) => (typeof v === "bigint" ? String(v) : v))`.
+   Some amounts can be `null` or missing: check for that before converting,
+   because `Number(null)` is `0` and `String(null)` is `"null"`. Code that
+   already wraps the value in `BigInt(x)` or `Number(x)` needs no change. Also
+   look for:
+   - One amount divided by another (a ratio, share or percentage). It now drops
+     the fraction without an error, and throws when the divisor is `0n`.
+     Convert each side: `Number(a) / Number(b)`, not `Number(a / b)`.
+   - Sort comparators that subtract amounts
+     (`(a, b) => b.balance - a.balance`): `sort` throws on a `bigint`. Use
+     `(a, b) => (a.balance < b.balance ? 1 : a.balance > b.balance ? -1 : 0)`.
+   - Number methods such as `x.toFixed(2)`, which a `bigint` doesn't have. Use
+     `Number(x).toFixed(2)`.
+   - An amount rendered directly in JSX (`{token.marketcap}`) with React 18: a
+     `bigint` shows nothing, without an error. Render `x?.toString()`.
