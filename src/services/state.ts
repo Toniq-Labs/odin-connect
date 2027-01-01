@@ -39,7 +39,8 @@ export type OdinActionDetail = {
  *   sender, recipient) and count each one only once.
  * - `"rejected"`: the user declined in the Odin page, went back to the app
  *   from an Odin error screen, or closed the popup without answering (then
- *   `error` holds an `OdinRejectReason`).
+ *   `error` holds an `OdinRejectReason`). In redirect mode a rejected action
+ *   may still have gone through: check the balance or activity first.
  * - `"failed"`: anything else (popup blocked, Odin reported an error, ...).
  *   With `error` `"outcome_unknown"` (`OdinFailureCode`) the action may have
  *   gone through: check the balance or activity before retrying.
@@ -122,7 +123,8 @@ export type OdinRequestState = {
  *   cannot run. The SDK then logs the user out too (`state.user` becomes
  *   null, `state.logoutReason` `"revoked"`); the request stays rejected,
  *   or settles as `outcome_unknown` if an earlier attempt may have gone
- *   through (the user is logged out all the same).
+ *   through (the user is logged out all the same; then also tell the user
+ *   to check before repeating the action).
  * - `sdk_unsupported`: this odin-connect version (`sdk_v`) is below the
  *   minimum Odin supports, so Odin refused the request. Upgrade the SDK.
  *
@@ -132,8 +134,11 @@ export type OdinRequestState = {
  *   `outcome_unknown` instead (see `OdinFailureCode`).
  * - `navigated_back` (redirect mode): the user pressed Back on Odin and the
  *   browser restored this page from its back-forward cache, with no result.
- *   An action may still have gone through (Odin cannot report it in redirect
- *   mode): check the balance or activity before retrying.
+ *
+ * In redirect mode Odin cannot report that an action was sent, so any
+ * rejected action, with or without a code, may still have gone through (for
+ * example a Reject after a timeout): check the balance or activity before
+ * retrying.
  */
 export type OdinRejectReason =
   | "untrusted_origin"
@@ -154,7 +159,8 @@ export type OdinRejectReason =
  * - `outcome_unknown` (actions in popup mode): Odin had already sent the
  *   action when the popup was closed, or when the user rejected a repeated
  *   confirm screen, so it may have gone through. Check the balance or
- *   activity before retrying, or the user may pay twice.
+ *   activity before retrying, or the user may pay twice. A swap that Odin
+ *   answered with an error also ends this way.
  */
 export type OdinFailureCode = "outcome_unknown";
 

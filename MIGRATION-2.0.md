@@ -180,7 +180,8 @@ to app" on an Odin error screen (`untrusted_origin`, `invalid_targets`,
 (`popup_closed`, set by the SDK in popup mode; `navigated_back`, set by the SDK in redirect mode when the user presses Back on Odin) — `OdinRejectReason`; see the
 readme's "Rejection reasons". A plain Reject leaves it unset. Treat unknown
 codes as a plain rejection. For a plain rejection (no `error`), supply your
-own copy (e.g. "Approval was rejected"); the SDK has no message for it.
+own copy (e.g. "Approval was rejected"); the SDK has no message for it. In
+redirect mode a rejected action may still have gone through: see Step 6.
 
 A `"failed"` action with `request.error === "outcome_unknown"`
 (`OdinFailureCode`, popup mode, added after 2.4.0) may have gone through. See
@@ -308,8 +309,9 @@ double effects are safe (odin-api is asked once).
   **Never** retry automatically or offer a plain retry button: check the
   balance or activity first (the allowance for `icrc_approve`, the created
   tokens for `create_token`), or the user may pay twice. In redirect mode,
-  `"rejected"` / `navigated_back` can also hide an action that went through:
-  do the same check.
+  any `"rejected"` action, with or without an `error`, can also hide an action
+  that went through (for example a Reject after a timeout): do the same check.
+  A swap that failed after it was sent also ends as `outcome_unknown`.
 - A new verified connect replaces the stored session (the previous user's
   JWT and delegation are cleared).
 - Only the latest request updates `state`; a connect that finishes after a
@@ -405,7 +407,9 @@ change is required; do these checks:
    turns on its session store; until then skip this check). Starting an
    action after the odin.fun logout also logs the user out, with
    `request.error === "session_revoked"`; the app shows the logout notice,
-   not an action error, and does not retry the action.
+   not an action error, and does not retry the action. If `request.error` is
+   `"outcome_unknown"` instead, the app also tells the user to check the
+   balance or activity before repeating the action.
 
 ## Upgrading from 2.1 to 2.2
 
@@ -512,7 +516,7 @@ to. Do these checks:
    the app offers a retry after an action
    (`grep -rn -E "popup_closed|navigated_back|failed or was cancelled" --exclude-dir=node_modules .`
    finds code that handles the old results). The action may have gone
-   through: check the balance or activity before the user can retry. Also do
-   that check for an action that ends as `navigated_back` (redirect mode). See
-   Step 6. The new code only appears once the Odin page reports that it sent
+   through: check the balance or activity before the user can retry. In
+   redirect mode, also do that check for every action that ends as
+   `"rejected"`, with or without an `error`. See Step 6. The new code only appears once the Odin page reports that it sent
    the action, so a test today still shows `popup_closed`.

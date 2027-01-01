@@ -638,15 +638,19 @@ never came:
 The popup promise rejects with its own text, for example "Transfer outcome
 unknown: check the balance or activity before retrying". If Odin reports that
 the attempt definitely did not go through, the request ends as `"rejected"`, as
-usual.
+usual. Swap is the exception: it sells first and then buys, so an error does not
+prove that nothing happened. A swap that failed after it was sent ends as
+`outcome_unknown` when the user then closes the popup or rejects.
 
 The SDK can only tell when Odin reports that it sent the action. Until the Odin
 page does so, closing the popup during an action still ends as
 `"rejected"` / `popup_closed`.
 
-**Redirect mode** has no such signal: a `"rejected"` / `navigated_back` action
-can also have gone through. Check the balance or activity there too before
-retrying.
+**Redirect mode** has no such signal, so **any** `"rejected"` action may have
+gone through, with or without an `error`. For example, the action times out on
+Odin, the user taps Reject, and your app gets a plain `"rejected"`; or the user
+presses Back (`navigated_back`). Check the balance or activity before you offer
+a retry.
 
 #### Rejection reasons
 
@@ -665,7 +669,7 @@ leaves `error` unset. Popup promises still reject with the 1.6.0 text
 | `missing_request_id` | No request id, or no identity, to bind the identity proof. |
 | `unsupported_identity` | The user's wallet cannot sign the identity proof. |
 | `no_action` | Odin has no authorize page for this action. |
-| `session_revoked` | The user is logged out on odin.fun, so the action cannot run. The SDK logs the user out too (`state.user` becomes `null`, `state.logoutReason` is `"revoked"`); the request stays `"rejected"` (or ends as `"failed"` / `outcome_unknown` if an earlier attempt may have gone through; the user is logged out all the same). Show the logout notice (from `logoutReason`), not an action error, and don't retry the action: it needs a new connect. A 1.6.0-style popup promise still rejects with the action's failure text, so check `request.error` before showing it. |
+| `session_revoked` | The user is logged out on odin.fun, so the action cannot run. The SDK logs the user out too (`state.user` becomes `null`, `state.logoutReason` is `"revoked"`); the request stays `"rejected"` (or ends as `"failed"` / `outcome_unknown` if an earlier attempt may have gone through; the user is logged out all the same). Show the logout notice (from `logoutReason`), not an action error, and don't retry the action: it needs a new connect. With `outcome_unknown`, also tell the user to check the balance or activity before repeating the action. A 1.6.0-style popup promise still rejects with the action's failure text, so check `request.error` before showing it. |
 | `sdk_unsupported` | This app's odin-connect version is below the minimum Odin supports, so Odin refused the request. Upgrade with `npm install odin-connect@latest`. |
 | `popup_closed` | Set by the SDK, popup mode only: the popup was closed without an answer (checked every 500 ms, then a 1.5 s grace period for an answer posted just before the close). If Odin had already sent the action, the request ends as `"failed"` / `outcome_unknown` instead. |
 | `navigated_back` | Set by the SDK, redirect mode only: the user pressed Back on Odin and the browser restored the app page from its back-forward cache without a result. An action may still have gone through: check the balance or activity before retrying. |
@@ -678,7 +682,9 @@ the popup, so the SDK waits a 1.5 s grace period after it sees the
 popup closed: an answer arriving in that time is handled as usual (a connect
 is still fully verified). An answer after the grace period is ignored.
 
-Odin may add codes; treat an unknown one as a plain rejection.
+Odin may add codes; treat an unknown one as a plain rejection. In redirect mode,
+check before retrying after any rejected action
+(see [Outcome unknown](#outcome-unknown-check-before-retrying)).
 
 #### SDK version check
 
@@ -747,6 +753,8 @@ settles (e.g. a `createToken` whose image upload got the `401` ends as
   user is logged out on odin.fun), the SDK logs the user out at once, with or
   without an API key. The request stays `"rejected"` with that `error`.
   Show the logout notice, not an action error, and don't retry the action.
+  If the request ended as `"failed"` / `outcome_unknown` instead, also tell the
+  user to [check before repeating it](#outcome-unknown-check-before-retrying).
 - Being offline, a `5xx` or a `403` is not a logout: the session is kept and
   the next load or focus checks again. On `env: "legacy"`, a `404` (from a
   `/v1` deployment without the session check) is not a logout either; the
@@ -987,7 +995,8 @@ throw a plain `Error`. See
   `error: "outcome_unknown"`, not as `"rejected"` / `popup_closed`. Check the
   balance or activity before you offer a retry (see
   [Outcome unknown](#outcome-unknown-check-before-retrying)). It only happens
-  once the Odin page reports that it sent the action.
+  once the Odin page reports that it sent the action. In redirect mode, do the
+  same check after any `"rejected"` action.
 
 ## Connected User Operations
 

@@ -162,7 +162,7 @@ describe("popup closed while an action may be running", () => {
   });
 });
 
-describe("rejected while an attempt is open", () => {
+describe("another answer while an attempt is open", () => {
   it("settles outcome_unknown", async () => {
     const { connect, win, promise, states } = await transferring();
     send(connect, win, "submitted");
@@ -175,6 +175,27 @@ describe("rejected while an attempt is open", () => {
     // the popup closing afterwards changes nothing
     close(win);
     expect(states).toHaveLength(1);
+  });
+
+  it("settles outcome_unknown on a message the SDK doesn't know", async () => {
+    const { connect, win, promise } = await transferring();
+    send(connect, win, "submitted");
+    send(connect, win, "something_new");
+    await expect(promise).rejects.toThrow(TRANSFER_UNKNOWN);
+    expect(connect.state.request).toMatchObject({
+      status: "failed",
+      error: UNKNOWN,
+    });
+  });
+
+  it("keeps the plain failure for an unknown message when nothing was sent", async () => {
+    const { connect, win, promise } = await transferring();
+    send(connect, win, "something_new");
+    await expect(promise).rejects.toThrow(TRANSFER_FAILED);
+    expect(connect.state.request).toMatchObject({
+      status: "failed",
+      error: TRANSFER_FAILED,
+    });
   });
 
   it("stays rejected once the attempt definitely failed", async () => {

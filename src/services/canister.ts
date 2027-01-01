@@ -451,8 +451,9 @@ export class OdinCanisterClient {
               event.data.detail
             );
             // after a timeout or a reload the page asks again: a Reject there
-            // says nothing about the attempt that was already sent
-            if (outcome.status === "rejected" && openAttempts > 0) {
+            // says nothing about the attempt that was already sent, nor does
+            // a message this version doesn't know
+            if (outcome.status !== "success" && openAttempts > 0) {
               if (
                 outcome.error === SESSION_REVOKED &&
                 this._store?.state.request?.id === requestId
