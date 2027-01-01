@@ -1,4 +1,4 @@
-name: Run Unit Tests on Pull Request
+name: Tests and Build
 
 on:
   pull_request:
@@ -22,3 +22,35 @@ jobs:
 
       - name: Run Tests
         run: npm run test
+
+  build:
+    name: Typecheck and build (SDK, demo)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # The demo's Vite 7 needs Node 20.19 or later.
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20.19"
+
+      - name: Install SDK dependencies
+        run: npm ci
+
+      - name: Typecheck SDK
+        run: npm run typecheck
+
+      - name: Build SDK
+        run: npm run build
+
+      # The demo imports the SDK from `..` the way an app does, so its build
+      # also catches a public export it uses being removed.
+      - name: Install demo dependencies
+        working-directory: demo
+        run: npm ci
+
+      - name: Build demo
+        working-directory: demo
+        run: npm run build
