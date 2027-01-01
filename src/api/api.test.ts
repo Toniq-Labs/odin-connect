@@ -131,6 +131,22 @@ describe("ApiClient", () => {
   });
 });
 
+describe("getTokens sort field", () => {
+  it.each(["holder_count", "holders_count"] as const)(
+    "sends %s as holder_count",
+    async (field) => {
+      const api = new OdinApiClient("dev");
+      const get = vi
+        .spyOn(api["_httpClient"], "get")
+        .mockResolvedValue({ data: [], count: 0, page: 1, limit: 10 });
+      await api.getTokens({ page: 1, limit: 10 }, { field, direction: "desc" });
+      expect(get).toHaveBeenCalledWith("https://api.odin.fun/dev/tokens", {
+        params: { page: 1, limit: 10, sort: "holder_count:desc" },
+      });
+    }
+  );
+});
+
 describe("OdinApiClient image uploads", () => {
   const png = new File([new Uint8Array([137, 80, 78, 71])], "a.png", {
     type: "image/png",

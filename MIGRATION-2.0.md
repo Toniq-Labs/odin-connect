@@ -456,10 +456,10 @@ to. Do these checks:
    `odin-connect/api` instead of constructing `OdinConnect`. Its TypeScript
    types need `"moduleResolution": "bundler"`, `"node16"` or `"nodenext"`.
 
-## Changes after 2.3.0
+## Changes after 2.4.0
 
 1. Reads now return every field typed `bigint` as a `bigint` (`balance`,
-   `marketcap`, `volume`, `amount_btc`, …). Up to 2.3.0 a small value arrived
+   `marketcap`, `volume`, `amount_btc`, …). Up to 2.4.0 a small value arrived
    as a `number`. Find code that relied on that: casts such as
    `balance as unknown as number`, `typeof x === "number"`, `===` with a
    number, `Math.*`, arithmetic with numbers, and `JSON.stringify` of a result
@@ -480,3 +480,7 @@ to. Do these checks:
      `Number(x).toFixed(2)`.
    - An amount rendered directly in JSX (`{token.marketcap}`) with React 18: a
      `bigint` shows nothing, without an error. Render `x?.toString()`.
+2. Replace the token sort field `holders_count` with `holder_count`
+   (`grep -rn "holders_count" --exclude-dir=node_modules .`). The old name is
+   deprecated and leaves the type in 3.0. Up to 2.4.0 the API ignored it, so
+   the list order changes to the one the code asked for.

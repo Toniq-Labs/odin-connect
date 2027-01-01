@@ -21,6 +21,15 @@ describe("OdinApi types", () => {
     expectTypeOf(api.communities.getCommunities).toBeFunction();
   });
 
+  it("sorts tokens by holder_count, and by its deprecated name until 3.0", () => {
+    const api = new OdinApi();
+    const page = { page: 1, limit: 10 };
+    void api.getTokens(page, { field: "holder_count", direction: "desc" });
+    void api.getTokens(page, { field: "holders_count", direction: "desc" });
+    // @ts-expect-error the API drops fields it doesn't know
+    void api.getTokens(page, { field: "holder_counts", direction: "desc" });
+  });
+
   it("returns a user's tokens and liquidity as arrays apps can sort in place", () => {
     type Rows<K extends "getUserTokens" | "getUserLiquidity"> = Awaited<
       ReturnType<OdinApi[K]>
