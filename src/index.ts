@@ -6,6 +6,7 @@ export type {
 export type {
   OdinAction,
   OdinActionDetail,
+  OdinFailureCode,
   OdinLogoutReason,
   OdinRejectReason,
   OdinRequestInput,

@@ -148,7 +148,15 @@ function applyOdinState({ user, request }) {
   if (request?.action === "icrc_approve") {
     if (request.status === "success") goToStep("commit", request.input);
     if (request.status === "rejected") showError("Approval was rejected");
-    if (request.status === "failed") showError(request.error ?? "Approval failed");
+    if (request.status === "failed") {
+      if (request.error === "outcome_unknown") {
+        // It may have gone through: check before offering a retry.
+        showError("We could not confirm the approval. Checking...");
+        void checkAllowance(request.input);
+      } else {
+        showError(request.error ?? "Approval failed");
+      }
+    }
   }
   if (request?.action === "connect" && request.status === "unverified") {
     showError("Could not verify the sign-in. Please try again.");
@@ -172,7 +180,12 @@ to app" on an Odin error screen (`untrusted_origin`, `invalid_targets`,
 (`popup_closed`, set by the SDK in popup mode; `navigated_back`, set by the SDK in redirect mode when the user presses Back on Odin) — `OdinRejectReason`; see the
 readme's "Rejection reasons". A plain Reject leaves it unset. Treat unknown
 codes as a plain rejection. For a plain rejection (no `error`), supply your
-own copy (e.g. "Approval was rejected"); the SDK has no message for it.
+own copy (e.g. "Approval was rejected"); the SDK has no message for it. In
+redirect mode a rejected action may still have gone through: see Step 6.
+
+A `"failed"` action with `request.error === "outcome_unknown"`
+(`OdinFailureCode`, popup mode, added after 2.4.0) may have gone through. See
+Step 6.
 
 Starting an action without awaiting it is safe: the returned promise is
 already marked handled, so ignoring it never causes an unhandled rejection.
@@ -286,7 +299,19 @@ double effects are safe (odin-api is asked once).
   `"rejected"` with `error: "popup_closed"` (the promise rejects with the
   usual rejection text) once a 1.5 s grace period has passed; an answer
   Odin posted just before closing the popup still wins. Do not keep buttons
-  disabled until a reload: re-enable them on any settled status.
+  disabled until a reload: re-enable them on any settled status, except that
+  an unknown outcome (next point) needs a check first.
+- **An action can end with an unknown outcome** (after 2.4.0). If Odin had
+  already sent it when the user closed the popup, or the user rejected a
+  repeated confirm screen, the request is `"failed"` with
+  `error: "outcome_unknown"`, and the promise rejects with a text such as
+  "Transfer outcome unknown: check the balance or activity before retrying".
+  **Never** retry automatically or offer a plain retry button: check the
+  balance or activity first (the allowance for `icrc_approve`, the created
+  tokens for `create_token`), or the user may pay twice. In redirect mode,
+  any `"rejected"` action, with or without an `error`, can also hide an action
+  that went through (for example a Reject after a timeout): do the same check.
+  A swap that failed after it was sent also ends as `outcome_unknown`.
 - A new verified connect replaces the stored session (the previous user's
   JWT and delegation are cleared).
 - Only the latest request updates `state`; a connect that finishes after a
@@ -348,6 +373,7 @@ results from Step 7 (and what could not be tested, e.g. no wallet device).
 | `odin.mode` | Read/override `"popup" \| "redirect" \| "auto"`. |
 | `restoreSession()` | Deprecated, synchronous, stored session only. |
 | `OdinLogoutReason` | `"revoked"` \| `"expired"`: why the SDK logged the user out (`state.logoutReason`). |
+| `OdinFailureCode` | `"outcome_unknown"`: a `"failed"` action that may have gone through (`state.request.error`, after 2.4.0). Check before retrying. |
 | `OdinConnectVerificationError` | Popup connect rejection when verification fails. |
 | `isInAppBrowser()` | The detection `"auto"` uses. |
 | `OdinApiError` | Thrown by failed odin-api calls: `name: "OdinApiError"`, the API's `message`, `status` when a response came back, `cause`. On `odin.api`, plain reads still throw the axios error until 3.0. |
@@ -381,7 +407,9 @@ change is required; do these checks:
    turns on its session store; until then skip this check). Starting an
    action after the odin.fun logout also logs the user out, with
    `request.error === "session_revoked"`; the app shows the logout notice,
-   not an action error, and does not retry the action.
+   not an action error, and does not retry the action. If `request.error` is
+   `"outcome_unknown"` instead, the app also tells the user to check the
+   balance or activity before repeating the action.
 
 ## Upgrading from 2.1 to 2.2
 
@@ -484,3 +512,11 @@ to. Do these checks:
    (`grep -rn "holders_count" --exclude-dir=node_modules .`). The old name is
    deprecated and leaves the type in 3.0. Up to 2.4.0 the API ignored it, so
    the list order changes to the one the code asked for.
+3. Handle `request.error === "outcome_unknown"` (status `"failed"`) wherever
+   the app offers a retry after an action
+   (`grep -rn -E "popup_closed|navigated_back|failed or was cancelled" --exclude-dir=node_modules .`
+   finds code that handles the old results). The action may have gone
+   through: check the balance or activity before the user can retry. In
+   redirect mode, also do that check for every action that ends as
+   `"rejected"`, with or without an `error`. See Step 6. The new code only appears once the Odin page reports that it sent
+   the action, so a test today still shows `popup_closed`.
