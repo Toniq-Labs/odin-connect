@@ -20,7 +20,7 @@ A TypeScript SDK for integrating with the [Odin](https://odin.fun) decentralized
   - [Upgrading from 2.0 to 2.1](#upgrading-from-20-to-21)
   - [Upgrading from 2.1 to 2.2](#upgrading-from-21-to-22)
   - [`odinConnect.api` deprecations](#odinconnectapi-deprecations)
-  - [Changes after 2.3.0](#changes-after-230)
+  - [Changes after 2.4.0](#changes-after-240)
 - [Connected User Operations](#connected-user-operations)
   - [Fetching User Data](#fetching-user-data)
   - [Trading](#trading)
@@ -930,9 +930,9 @@ before a request is sent (upload validation, "API key is not set") still
 throw a plain `Error`. See
 `MIGRATION-2.0.md` for the checklist.
 
-### Changes after 2.3.0
+### Changes after 2.4.0
 
-- **Amounts are always `bigint`, as the types say.** Up to 2.3.0, reads
+- **Amounts are always `bigint`, as the types say.** Up to 2.4.0, reads
   (balances, tokens, liquidity, activity) returned a small amount as a
   `number` and only a very large one as a `bigint`. Code that relied on the
   `number` must change: use `5000n` in comparisons with `===`, convert with
@@ -943,7 +943,7 @@ throw a plain `Error`. See
   compare them with `<` and `>`. Render `amount?.toString()` with React 18,
   which shows nothing for a `bigint`.
 - **Sort tokens with `holder_count`.** `holders_count` is deprecated and will
-  be removed in 3.0. Up to 2.3.0 it was sent as is and the API ignored it, so
+  be removed in 3.0. Up to 2.4.0 it was sent as is and the API ignored it, so
   the tokens came back in another order; now it is sent as `holder_count`.
 
 ## Connected User Operations
