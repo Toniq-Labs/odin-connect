@@ -74,8 +74,8 @@ describe("ApiClient", () => {
       { params: { page: 1, limit: 10 } }
     );
     expect(balances).toEqual([
-      { token: "token1", balance: 100 },
-      { token: "token2", balance: 200 },
+      { token: "token1", balance: 100n },
+      { token: "token2", balance: 200n },
     ]);
   });
 
@@ -91,7 +91,7 @@ describe("ApiClient", () => {
       "https://api.odin.fun/dev/user/some-principal/balances",
       { params: { token_in: "token1" } }
     );
-    expect(balance).toEqual({ id: "token1", balance: 100 });
+    expect(balance).toEqual({ id: "token1", balance: 100n });
   });
 
   it("it should return null when token balance not found", async () => {
@@ -121,8 +121,8 @@ describe("ApiClient", () => {
     });
     expect(tokens).toEqual({
       data: [
-        { id: "token1", marketcap: 1000 },
-        { id: "token2", marketcap: 2000 },
+        { id: "token1", marketcap: 1000n },
+        { id: "token2", marketcap: 2000n },
       ],
       count: 2,
       page: 1,

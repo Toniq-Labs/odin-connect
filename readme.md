@@ -156,7 +156,7 @@ resolves `true`.
 
 ### API Request Flow
 
-API calls go through the HttpClient, which automatically handles BigInt deserialization for fields like `marketcap`, `volume`, and `balance`:
+API calls go through the HttpClient, which parses large numbers without losing digits. Fields typed `bigint`, like `marketcap`, `volume` and `balance`, are then always returned as `bigint`:
 
 ```mermaid
 flowchart LR
@@ -596,6 +596,22 @@ declines (or closes the popup, see below), and `"failed"` otherwise (popup block
 work as in 1.6.0: popup mode resolves `true` or rejects; redirect mode never
 settles.
 
+#### `success` is not proof of payment
+
+> [!IMPORTANT]
+> An action's `"success"` (and a promise that resolves `true`) is only a signal
+> for your UI. It is a message received in the user's browser, and users
+> control their own browser, so your backend can't rely on it.
+>
+> Before you give out anything of value (goods, credit, access), your backend
+> must check the transaction itself: the token, the amount, the sender and the
+> recipient. It must also count each transaction only once. Never accept the
+> browser's word that a payment succeeded.
+
+The SDK has no ready-made check for this yet, and a transfer's result carries
+no transaction id. If your backend can't confirm a transaction, don't
+give out anything for it automatically.
+
 #### Rejection reasons
 
 When Odin cannot offer the request, its error screen has a "Back to app"
@@ -916,6 +932,16 @@ throw a plain `Error`. See
 
 ### Changes after 2.3.0
 
+- **Amounts are always `bigint`, as the types say.** Up to 2.3.0, reads
+  (balances, tokens, liquidity, activity) returned a small amount as a
+  `number` and only a very large one as a `bigint`. Code that relied on the
+  `number` must change: use `5000n` in comparisons with `===`, convert with
+  `Number(amount)` before mixing it with numbers or calling `Math.*` or
+  `.toFixed()`, and convert it before `JSON.stringify`, which throws on a
+  `bigint`. Divide with `Number(a) / Number(b)`, because `a / b` now drops the
+  fraction. Don't subtract amounts in a `sort` comparator, which throws;
+  compare them with `<` and `>`. Render `amount?.toString()` with React 18,
+  which shows nothing for a `bigint`.
 - **Sort tokens with `holder_count`.** `holders_count` is deprecated and will
   be removed in 3.0. Up to 2.3.0 it was sent as is and the API ignored it, so
   the tokens came back in another order; now it is sent as `holder_count`.
@@ -975,6 +1001,8 @@ const asBtc = btc ? Number(btc.balance) / 1e11 : 0;
 > See [General Notes](#general-notes) — all BTC amounts are in millisatoshis.
 
 ### Trading
+
+An action's `"success"` is only a signal for your UI: see [`success` is not proof of payment](#success-is-not-proof-of-payment).
 
 #### Buy tokens
 
@@ -1055,7 +1083,7 @@ await user.removeLiquidity({
 const user = await odinConnect.connect({ requires_api: true });
 
 await user.createToken({
-  image: file,        // A File (PNG, JPEG, WebP, GIF, SVG, or AVIF; max 200KB)
+  image: file,        // A File (PNG, JPEG, WebP, GIF, or AVIF; max 200KB)
   principal: "veyov-kjgrf-hke6v-6d63i-sdwae-oldgg-huau6-ke5g3-rllp2-5jhca-uqe",
   name: "Test Token",       // 3-30 characters
   ticker: "TEST",           // 3-10 uppercase alphanumeric, at least 2 letters
@@ -1315,7 +1343,7 @@ import { OdinUtils } from "odin-connect";
 OdinUtils.createTokenValidators.name("My Token");        // 3-30 chars
 OdinUtils.createTokenValidators.ticker("TEST");           // 3-10 uppercase alphanumeric
 OdinUtils.createTokenValidators.vanity_ticker("Tëst🚀");   // Optional, max 10 unicode code points, no surrounding whitespace
-OdinUtils.createTokenValidators.image(file);              // PNG/JPEG/WebP/GIF/SVG/AVIF, max 200KB
+OdinUtils.createTokenValidators.image(file);              // PNG/JPEG/WebP/GIF/AVIF, max 200KB
 OdinUtils.createTokenValidators.description("A token");   // Max 100 chars
 OdinUtils.createTokenValidators.website("https://...");   // Valid URL
 OdinUtils.createTokenValidators.twitter("https://x.com/...");
@@ -1413,4 +1441,4 @@ Bootstrap a new app with [odin-app-template](https://github.com/Toniq-Labs/odin-
 - All trading actions (buy, sell, transfer, swap, liquidity) open a popup (or redirect) for user authorization; the outcome lands in `state.request`, and the popup-mode promise resolves `true` or rejects
 - API data methods return paginated results; pass `{ page, limit }` to control pagination
 - The SDK uses `postMessage` for secure cross-origin communication between your app and the Odin frontend popup
-- BigInt fields (balances, amounts, market caps) are automatically deserialized from JSON
+- Fields typed `bigint` (balances, amounts, market caps) are always `bigint`, whatever the size of the value; `null` stays `null`

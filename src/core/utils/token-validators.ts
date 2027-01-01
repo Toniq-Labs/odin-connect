@@ -91,7 +91,6 @@ function validateImage(file: TokenValue): string | undefined {
     "image/png",
     "image/jpeg",
     "image/webp",
-    "image/svg",
     "image/gif",
     "image/avif",
   ];

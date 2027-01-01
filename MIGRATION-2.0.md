@@ -302,7 +302,13 @@ double effects are safe (odin-api is asked once).
   automatically on a logout; show a sign-in button.
 - Action statuses are only a UI signal: before moving value (e.g. a step
   that spends an ICRC-2 allowance), confirm on-chain (`icrc2_allowance`,
-  balances). Never treat `"success"` as proof.
+  balances). Never treat `"success"` as proof: it is a message received in
+  the user's browser. Before the app gives out anything of value (goods,
+  credit, access), its backend must check the transaction itself (token,
+  amount, sender, recipient) and count each one only once. It must not accept
+  the browser's word that a payment succeeded. If the app does that today,
+  flag it in your report; see the readme's "`success` is not proof of
+  payment".
 
 ## Step 7 — Verify
 
@@ -452,7 +458,29 @@ to. Do these checks:
 
 ## Changes after 2.3.0
 
-1. Replace the token sort field `holders_count` with `holder_count`
+1. Reads now return every field typed `bigint` as a `bigint` (`balance`,
+   `marketcap`, `volume`, `amount_btc`, …). Up to 2.3.0 a small value arrived
+   as a `number`. Find code that relied on that: casts such as
+   `balance as unknown as number`, `typeof x === "number"`, `===` with a
+   number, `Math.*`, arithmetic with numbers, and `JSON.stringify` of a result
+   (it throws on a `bigint`). Compare with `5000n`, or convert with
+   `Number(x)` for display. For JSON, pass a replacer:
+   `JSON.stringify(result, (_, v) => (typeof v === "bigint" ? String(v) : v))`.
+   Some amounts can be `null` or missing: check for that before converting,
+   because `Number(null)` is `0` and `String(null)` is `"null"`. Code that
+   already wraps the value in `BigInt(x)` or `Number(x)` needs no change. Also
+   look for:
+   - One amount divided by another (a ratio, share or percentage). It now drops
+     the fraction without an error, and throws when the divisor is `0n`.
+     Convert each side: `Number(a) / Number(b)`, not `Number(a / b)`.
+   - Sort comparators that subtract amounts
+     (`(a, b) => b.balance - a.balance`): `sort` throws on a `bigint`. Use
+     `(a, b) => (a.balance < b.balance ? 1 : a.balance > b.balance ? -1 : 0)`.
+   - Number methods such as `x.toFixed(2)`, which a `bigint` doesn't have. Use
+     `Number(x).toFixed(2)`.
+   - An amount rendered directly in JSX (`{token.marketcap}`) with React 18: a
+     `bigint` shows nothing, without an error. Render `x?.toString()`.
+2. Replace the token sort field `holders_count` with `holder_count`
    (`grep -rn "holders_count" --exclude-dir=node_modules .`). The old name is
    deprecated and leaves the type in 3.0. Up to 2.3.0 the API ignored it, so
    the list order changes to the one the code asked for.
