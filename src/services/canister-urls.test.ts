@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { OdinCanisterClient } from "./canister";
+import { ConnectedUser } from "./connected-user";
 import type { OdinApiClient } from "../api/api";
 import type { WindowClient } from "./window";
 
@@ -9,12 +10,15 @@ const P = "user-principal";
 function setup() {
   const popup = { closed: false } as Window;
   const open = vi.fn((_url: URL) => popup);
+  const api = { uploadImage: async () => "img-id" } as unknown as OdinApiClient;
   const client = new OdinCanisterClient(
     { open } as unknown as WindowClient,
-    { uploadImage: async () => "img-id" } as unknown as OdinApiClient,
+    api,
     { name: "TestApp" },
     ORIGIN
   );
+  // called the way apps do, so the principal ConnectedUser adds is checked too
+  const user = new ConnectedUser(P, null, api, client);
   const reply = (path: string, message: string, origin = ORIGIN) =>
     window.dispatchEvent(
       new MessageEvent("message", {
@@ -23,7 +27,7 @@ function setup() {
         data: { path, message },
       })
     );
-  return { client, open, reply };
+  return { user, open, reply };
 }
 
 /** Sent with every action; left out of this comparison. */
@@ -38,33 +42,33 @@ const actionParams = (url: URL) =>
 const CASES: [
   path: string,
   success: string,
-  call: (c: OdinCanisterClient) => Promise<boolean>,
+  call: (u: ConnectedUser) => Promise<boolean>,
   params: Record<string, string>,
 ][] = [
   ["/authorize/buy", "purchased",
-    (c) => c.buy({ principal: P, token: "t1", btcAmount: 11n }),
+    (u) => u.buy({ token: "t1", btcAmount: 11n }),
     { principal: P, token: "t1", amount: "11" }],
   ["/authorize/sell", "sold",
-    (c) => c.sell({ principal: P, token: "t1", tokenAmount: 12n }),
+    (u) => u.sell({ token: "t1", tokenAmount: 12n }),
     { principal: P, token: "t1", amount: "12" }],
   ["/authorize/transfer", "transferred",
-    (c) => c.transfer({ principal: P, token: "t1", amount: 13n, destination: "dest" }),
+    (u) => u.transfer({ token: "t1", amount: 13n, destination: "dest" }),
     { principal: P, token: "t1", amount: "13", destination: "dest" }],
   ["/authorize/swap", "swapped",
-    (c) => c.swap({ principal: P, fromToken: "t1", toToken: "t2", fromAmount: 14n }),
+    (u) => u.swap({ fromToken: "t1", toToken: "t2", fromAmount: 14n }),
     { principal: P, from: "t1", to: "t2", amount: "14" }],
   ["/authorize/add_liquidity", "addedLiquidity",
-    (c) => c.addLiquidity({ principal: P, token: "t1", btcAmount: 15n }),
+    (u) => u.addLiquidity({ token: "t1", btcAmount: 15n }),
     { principal: P, token: "t1", amount: "15" }],
   ["/authorize/remove_liquidity", "removedLiquidity",
-    (c) => c.removeLiquidity({ principal: P, token: "t1", lpAmount: 16n }),
+    (u) => u.removeLiquidity({ token: "t1", lpAmount: 16n }),
     { principal: P, token: "t1", amount: "16" }],
   ["/authorize/icrc_approve", "approved",
-    (c) => c.icrcApprove({ principal: P, token: "t1", spender: "spend", amount: 17n }),
+    (u) => u.icrcApprove({ token: "t1", spender: "spend", amount: 17n }),
     { principal: P, token: "t1", spender: "spend", amount: "17" }],
   ["/authorize/create_token", "tokenCreated",
-    (c) => c.createToken({
-      principal: P, name: "My Token", ticker: "TICK", description: "About",
+    (u) => u.createToken({
+      name: "My Token", ticker: "TICK", description: "About",
       image: new File(["x"], "i.png", { type: "image/png" }), buy: 18n,
       vanity_ticker: "Vanity", discount: "ABCDE12345",
       website: "https://site.example", twitter: "https://x.com/handle",
@@ -81,8 +85,8 @@ const CASES: [
 
 describe("what each action sends to odin.fun", () => {
   it.each(CASES)("%s", async (path, success, call, params) => {
-    const { client, open, reply } = setup();
-    const result = call(client);
+    const { user, open, reply } = setup();
+    const result = call(user);
     await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1));
 
     const url = open.mock.calls[0][0];
